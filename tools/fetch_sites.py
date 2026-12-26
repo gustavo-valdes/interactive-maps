@@ -2,17 +2,18 @@
 
 Uso, dentro de la carpeta de trabajo: python -I <ruta>/fetch_sites.py <recorte>
 Recortes: gale_dem gale_far gale_ortho mola moon_far moon_ortho merc_alb s2 terr atac_far2
+baker_near baker_dem baker_far jez_dem jez_ctx jez_ortho pluto_dem pluto_img io titan
 Se obtienen aparte: a11dtm.tif (NAC_DTM_APOLLO11, LROC), lm.glb (NASA 3D Resources, Apollo Lunar Module)
 y mercdem.tif (modelo global de Mercurio, 665 m, USGS), que se guarda en ../raw/.
 """
 import sys,numpy as np,rasterio,time
 from rasterio.windows import Window
 M='/vsicurl/https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/'
-def grab(name,out,x0,x1,y0,y1,step=1,skipnod=None):
+def grab(name,out,x0,x1,y0,y1,step=1,bands=1):
     t=time.time();d=rasterio.open(name if name.startswith('/') else M+name);T=d.transform
     c0,c1=int((x0-T.c)/T.a),int((x1-T.c)/T.a);r0,r1=int((y1-T.f)/T.e),int((y0-T.f)/T.e)
     c0=max(c0,0);r0=max(r0,0);c1=min(c1,d.width);r1=min(r1,d.height)
-    if step==1: a=d.read(1,window=Window(c0,r0,c1-c0,r1-r0))
+    if step==1: a=d.read(bands,window=Window(c0,r0,c1-c0,r1-r0))
     else: a=np.stack([d.read(1,window=Window(c0,r,c1-c0,1))[0,::step] for r in range(r0,r1,step)])
     np.savez_compressed(out,a=a,x=T.c+(c0+.5)*T.a,y=T.f+(r0+.5)*T.e,dx=T.a*step,dy=T.e*step)
     print(out,a.shape,a.dtype,a.min(),a.max(),round(time.time()-t),'s',flush=True)
@@ -46,14 +47,13 @@ def s2():
                 tmp=np.zeros_like(out); reproject(rasterio.band(d,[1,2,3]),tmp,dst_transform=from_origin(-L,L,2*L/N,2*L/N),dst_crs=crs,resampling=Resampling.cubic); out=np.where(out.max(0)>0,out,tmp)
         np.savez_compressed(name,a=out);import cv2;cv2.imwrite(name+'.jpg',out[::-1].transpose(1,2,0))
 j['s2']=s2
-def terr():
+def tiles(lat0,lon0,maps,fy):
     import urllib.request,cv2
     from concurrent.futures import ThreadPoolExecutor
-    lat0,lon0=-22.92,-68.29
-    for name,L,z,N in(('atac_dnear',5000,14,1024),('atac_dfar',60000,11,1024)):
+    for name,L,z,N in maps:
         n=2**z*256; px=lambda lon:(lon+180)/360*n; py=lambda lat:(1-np.arcsinh(np.tan(np.radians(lat)))/np.pi)/2*n
         k=6378137*np.pi/180; g=(np.arange(N)+.5)/N*2*L-L
-        lon=lon0+g/(k*np.cos(np.radians(lat0))); lat=lat0-g/(k*.9945)
+        lon=lon0+g/(k*np.cos(np.radians(lat0))); lat=lat0-g/(k*fy)
         X=px(lon)-.5;Y=py(lat)-.5;x0,x1=int(X.min()//256),int(X.max()//256+1);y0,y1=int(Y.min()//256),int(Y.max()//256+1)
         W=np.zeros(((y1-y0+1)*256,(x1-x0+1)*256),np.float32)
         def t(q):
@@ -61,20 +61,21 @@ def terr():
         with ThreadPoolExecutor(16) as e: list(e.map(t,[(x,y) for x in range(x0,x1+1) for y in range(y0,y1+1)]))
         mxg,myg=np.meshgrid(X-x0*256,Y-y0*256); a=cv2.remap(W,mxg.astype(np.float32),myg.astype(np.float32),cv2.INTER_CUBIC)
         np.savez_compressed(name,a=a);print(name,a.min(),a.max())
-j['terr']=terr
-def far2():
-    # mosaico amplio de Atacama con varias escenas Sentinel-2
+j['terr']=lambda:tiles(-22.92,-68.29,(('atac_dnear',5000,14,1024),('atac_dfar',60000,11,1024)),.9945)
+def mosaic(out_name,lat0,lon0,bbox,dates,cloud,limit,each,months=range(1,13)):
+    # mosaico amplio con varias escenas Sentinel-2
     import json,urllib.request,cv2,rasterio
     from concurrent.futures import ThreadPoolExecutor
     from rasterio.warp import reproject,Resampling
     from rasterio.transform import from_origin
-    L,N=52000,1024; crs='+proj=aeqd +lat_0=-22.92 +lon_0=-68.29 +datum=WGS84 +units=m'
-    q=json.dumps({"collections":["sentinel-2-l2a"],"query":{"eo:cloud_cover":{"lt":1.5}},"bbox":[-68.85,-23.45,-67.75,-22.4],"datetime":"2026-03-01T00:00:00Z/2026-05-30T00:00:00Z","limit":60,"sortby":[{"field":"properties.eo:cloud_cover","direction":"asc"}]}).encode()
+    L,N=52000,1024; crs=f'+proj=aeqd +lat_0={lat0} +lon_0={lon0} +datum=WGS84 +units=m'
+    q=json.dumps({"collections":["sentinel-2-l2a"],"query":{"eo:cloud_cover":{"lt":cloud}},"bbox":bbox,"datetime":dates,"limit":limit,"sortby":[{"field":"properties.eo:cloud_cover","direction":"asc"}]}).encode()
     F=json.load(urllib.request.urlopen(urllib.request.Request('https://earth-search.aws.element84.com/v1/search',q,{'content-type':'application/json'}),timeout=40))['features']
     n={};use=[]
     for f in F:
+        if int(f['properties']['datetime'][5:7]) not in months: continue
         t=f['properties']['grid:code']; n[t]=n.get(t,0)+1
-        if n[t]<=3: use.append(f)
+        if n[t]<=each: use.append(f)
     print([f['id'] for f in use])
     def g(f):
         o=np.zeros((3,N,N),np.uint8)
@@ -95,6 +96,42 @@ def far2():
             d=cv2.distanceTransform(m.astype(np.uint8),cv2.DIST_L2,3); d2=cv2.distanceTransform(cov.astype(np.uint8),cv2.DIST_L2,3); w=np.where(cov,np.clip(1-d2/25,0,1)*np.clip(d/25,0,1),1)*m
         else: w=m.astype(np.float32)
         out=out*(1-w)+np.clip(o,1,255)*w;cov|=m;print('cubierto',cov.mean())
-    np.savez_compressed('atac_far2',a=out.clip(0,255).astype(np.uint8),L=L);cv2.imwrite('atac_far2.jpg',out[::-1].transpose(1,2,0))
-j['atac_far2']=far2
+    np.savez_compressed(out_name,a=out.clip(0,255).astype(np.uint8),L=L);cv2.imwrite(out_name+'.jpg',out[::-1].transpose(1,2,0))
+j['atac_far2']=lambda:mosaic('atac_far2',-22.92,-68.29,[-68.85,-23.45,-67.75,-22.4],"2026-03-01T00:00:00Z/2026-05-30T00:00:00Z",1.5,60,3)
+# Río Baker, Jezero, Plutón, Ío y Titán
+BK=(-47.1216,-72.7759)
+def baker_near():
+    # imagen, infrarrojo y clasificación del 6 de enero de 2026: con ellos se traza el cauce
+    import json,urllib.request
+    from rasterio.warp import reproject,Resampling
+    from rasterio.transform import from_origin
+    q=json.dumps({"collections":["sentinel-2-l2a"],"query":{"grid:code":{"eq":"MGRS-18GXN"}},"datetime":"2026-01-06T00:00:00Z/2026-01-06T23:59:59Z","limit":10}).encode()
+    F=json.load(urllib.request.urlopen(urllib.request.Request('https://earth-search.aws.element84.com/v1/search',q,{'content-type':'application/json'}),timeout=40))['features']
+    f=[x for x in F if x['id'].startswith('S2C_18GXN_20260106')][0];L,N=2560,1024;o={};crs=f'+proj=aeqd +lat_0={BK[0]} +lon_0={BK[1]} +datum=WGS84 +units=m'
+    for k in('visual','nir','scl'):
+        with rasterio.open('/vsicurl/'+f['assets'][k]['href']) as d:
+            n=d.count;t=np.zeros((n,N,N),np.uint16 if k=='nir' else np.uint8);reproject(rasterio.band(d,list(range(1,n+1))),t,dst_transform=from_origin(-L,L,2*L/N,2*L/N),dst_crs=crs,resampling=Resampling.nearest if k=='scl' else Resampling.cubic);o[k]=t
+    np.savez_compressed('bk_near',**o,L=L);print('bk_near')
+j['baker_near']=baker_near
+j['baker_dem']=lambda:tiles(*BK,(('bk_dnear',2560,14,1024),('bk_dfar',60000,11,1024)),.9985)
+j['baker_far']=lambda:mosaic('bk_far',*BK,[-73.5,-47.62,-72.05,-46.62],"2024-12-01T00:00:00Z/2026-04-15T00:00:00Z",6,100,2,(12,1,2,3))
+JZ=(18.4425-260/R,77.4125+60/(R*np.cos(np.radians(18.44))))                     # 18,43811; 77,41357
+def jez(n,out,half,step=1):
+    x,y=JZ[1]*R,JZ[0]*R;grab('mars2020_trn/'+n,out,x-half,x+half,y-half,y+half,step)
+j['jez_dem']=lambda:jez('HiRISE/DTM_MOLAtopography_DeltaGeoid_Jezero_DL_Edited_affine_1m_Eqc_latTs0_lon0.tif','jez_dem',1500)
+def jez_ctx():
+    d=rasterio.open(M+'mars2020_trn/CTX/ScienceInvestigationMaps_JPL/M20_JezeroCrater_CTXDEM_20m.tif');T=d.transform
+    np.savez_compressed('jez_ctx',a=d.read(1)[::3,::3],x=T.c+.5*T.a,y=T.f+.5*T.e,dx=T.a*3,dy=T.e*3)
+j['jez_ctx']=jez_ctx
+def jez_ortho():
+    f=np.radians;la0,lo0=18.4663,77.4298;d=rasterio.open(M+'mars2020_trn/HiRISE/JEZ_hirise_soc_007_orthoMosaic_25cm_Ortho_blend120.tif');T=d.transform;Q=3396190
+    X=Q*np.cos(f(JZ[0]))*np.sin(f(JZ[1]-lo0));Y=Q*(np.cos(f(la0))*np.sin(f(JZ[0]))-np.sin(f(la0))*np.cos(f(JZ[0]))*np.cos(f(JZ[1]-lo0)));c,r=int((X-T.c)/T.a),int((Y-T.f)/T.e)
+    np.savez_compressed('jez_o1',a=d.read(1,window=Window(c-1024,r-1024,2048,2048)))
+    np.savez_compressed('jez_o2',a=d.read(1,window=Window(c-5120,r-5120,10240,10240),out_shape=(1024,1024),resampling=rasterio.enums.Resampling.average))
+j['jez_ortho']=jez_ortho
+RP=1188300*np.pi/180;RI=1821460*np.pi/180
+j['pluto_dem']=lambda:grab('Pluto_NewHorizons_Global_DEM_300m_Jul2017_16bit.tif','pluto_dem',-30*RP,5*RP,-25*RP,45*RP)
+j['pluto_img']=lambda:grab('Pluto_NewHorizons_Global_Mosaic_300m_Jul2017_8bit.tif','pluto_img',-30*RP,5*RP,-25*RP,45*RP)
+j['io']=lambda:grab('Io_GalileoSSI-Voyager_Global_Mosaic_ClrMerge_1km.tif','io',-66*RI,-46*RI,-56*RI,-42*RI,bands=[1,2,3])
+j['titan']=lambda:grab('Titan_SAR_HiSAR_MosaicThru_T104p_Jan2015_clon180_128ppd.tif','titan',108,128,70,76)   # solo para ubicar el río
 j[sys.argv[1]]()

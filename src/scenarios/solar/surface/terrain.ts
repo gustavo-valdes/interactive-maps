@@ -1,9 +1,11 @@
 import {
   BufferAttribute, BufferGeometry, ClampToEdgeWrapping, DataTexture, DirectionalLight, Group, HemisphereLight, IcosahedronGeometry, InstancedMesh, LinearFilter, LinearMipmapLinearFilter,
-  Matrix4, Mesh, MeshLambertMaterial, NoColorSpace, Quaternion, RedFormat, RepeatWrapping, RGBAFormat, ShaderChunk, Texture, Vector2, Vector3, type IUniform,
+  DoubleSide, Matrix4, Mesh, MeshLambertMaterial, NoColorSpace, Quaternion, RedFormat, RepeatWrapping, RGBAFormat, ShaderChunk, Texture, Vector2, Vector3, type IUniform,
 } from 'three'
 import { SKY_GLSL } from './skylight'
 import type { Ground } from './sites'
+import { flora } from './flora'
+import { River } from './water'
 
 export const BASE = import.meta.env.BASE_URL + 'sites/'
 export const pause = () => new Promise<void>(r => setTimeout(r))
@@ -26,15 +28,15 @@ export function rng(seed: number) { let a = seed >>> 0; return () => { a = (a + 
 export interface Meta { L: number; n: number; lo: number; hi: number }
 let metas: Promise<Record<string, Meta>> | null = null
 export const manifest = () => metas ??= fetch(BASE + 'sites.json').then(r => { if (!r.ok) throw new Error('sites.json: ' + r.status); return r.json() }).catch(e => { metas = null; throw e })
-async function bitmap(file: string) {
+export async function bitmap(file: string) {
   const r = await fetch(`${BASE}${file}.webp`); if (!r.ok) throw new Error(`${file}: ${r.status}`)
   return createImageBitmap(await r.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
 }
-class HeightMap {
+export class HeightMap {
   d!: Float32Array; constructor(public m: Meta) {}
-  static async load(file: string, m: Meta) {
+  static async load(file: string, m: Meta, raw?: (d: Uint8ClampedArray) => void) {
     const h = new HeightMap(m), b = await bitmap(file), c = document.createElement('canvas'); c.width = c.height = m.n
-    const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); b.close(); const p = g.getImageData(0, 0, m.n, m.n).data, k = (m.hi - m.lo) / 65535
+    const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); b.close(); const p = g.getImageData(0, 0, m.n, m.n).data, k = (m.hi - m.lo) / 65535; raw?.(p)
     h.d = new Float32Array(m.n * m.n); for (let i = 0; i < h.d.length; i++) h.d[i] = (p[i * 4] * 256 + p[i * 4 + 1]) * k + m.lo
     return h
   }
@@ -103,8 +105,8 @@ async function craterTile() {
 // --- material ----------------------------------------------------------------------
 const PARS = /* glsl */ `
 varying vec3 vP, vNl; uniform mat3 uSite; uniform vec3 uEye; uniform float uFade, uEdge, uLn, uLf;
-uniform sampler2D tNn, tNf, tShN, tShF, tC, tCm, tCf, tDet, tDet2; uniform vec3 uRock;
-float sunSeen = 1.; vec3 nL = vec3(0,1,0);
+uniform sampler2D tNn, tNf, tShN, tShF, tC, tCm, tCf, tDet, tDet2, tFlow; uniform vec3 uRock;
+float sunSeen = 1.; vec3 nL = vec3(0,1,0), glow = vec3(0.);
 ${SKY_GLSL}
 vec2 rot(vec2 p){ return vec2(p.x*.8-p.y*.6, p.x*.6+p.y*.8); }
 vec4 det(vec2 p, out vec2 g){                      // tres escalas giradas entre sí, para ocultar la repetición
@@ -120,10 +122,17 @@ const ALB = /* glsl */ `
   if (uEdge < 1. && smoothstep(.55, 1., length(vP.xz)/uLf) > uEdge + dt*.4) discard;
   sunSeen = mix(texture2D(tShF, uvF).r, texture2D(tShN, uvN).r, inN);
   vec2 dg; vec3 alb;
-#ifdef ROCK
+#ifdef RIVER
+  float sh = mix(-400., (texture2D(tFlow, uvN).b*255.-128.)*.5, step(r0, uLn));                         // metros hacia dentro del cauce
+#else
+  float sh = -400.;
+#endif
+#ifdef PLANT
+  alb = vCol*(.82+.36*vTone); nL = normalize(vNl);
+#elif defined(ROCK)
   vec3 an = abs(vNl); vec2 rp = an.y > an.x && an.y > an.z ? vP.xz : an.x > an.z ? vP.zy : vP.xy;
   vec4 dv = det(rp*1.7, dg); nL = normalize(vNl + .55*(an.y > an.x && an.y > an.z ? vec3(dg.x, 0, dg.y) : an.x > an.z ? vec3(0, dg.y, dg.x) : vec3(dg, 0)));
-  alb = uRock*(.62+.76*dv.a)*(.8+.4*vTone); alb = mix(alb, uDustC, smoothstep(.55, .95, nL.y)*.45);
+  alb = uRock*(.62+.76*dv.a)*(.8+.4*vTone); alb = mix(alb, uDustC, smoothstep(.55, .95, nL.y)*.45); ROCKFX
 #else
   vec3 far3 = texture2D(tNf, uvF).rgb, near3 = texture2D(tNn, uvN).rgb; vec3 nf = normalize(vec3(far3.r*2.-1., far3.b, far3.g*2.-1.)), nn = normalize(vec3(near3.r*2.-1., near3.b, near3.g*2.-1.));
   nL = normalize(mix(normalize(vNl), mix(nf, nn, inN), smoothstep(260., 900., dist)*step(r0, uLf*.98)));
@@ -146,6 +155,22 @@ const SURF: Record<Ground['kind'], string> = {
   earth: `vec3 cf = texture2D(tCf, vP.xz/100000.+.5).rgb, cn = texture2D(tC, uvN).rgb; vec3 c = mix(cf, cn, inN); c *= c*.30+.68; { float cl = dot(c, vec3(.3,.59,.11)); c = mix(vec3(cl), c, .72); c = mix(c, cl*vec3(1.22,.97,.74), .45); } steep = smoothstep(.96, .74, nL.y); alb = c*vec3(.52,.485,.45)*(.62+.52*dv.a*dk+.26*(1.-dk)+.24*big);
   float beds = texture2D(tDet, vec2(vP.y*.03, (vP.x-vP.z)*.0011)).a; alb *= mix(1., .62+.76*beds, steep*(1.-smoothstep(1500., 6000., dist))); vec4 sl = texture2D(tDet2, rot(vP.xz)/21.); float crust = smoothstep(.44, .58, big*.7+dv.b*.3)*(1.-steep)*(1.-smoothstep(120., 420., dist)); dg = mix(dg, (sl.rg*2.-1.)*.45+dg*.55, crust); alb *= mix(1., .80+.4*sl.a, crust); float salt = smoothstep(.62, .8, texture2D(tDet, vP.xz/97.).a)*(1.-steep)*(1.-smoothstep(150., 500., dist)); alb = mix(alb, vec3(.50,.45,.40), salt*.3); alb = mix(alb, vec3(.62), smoothstep(2650., 3050., vP.y+dot(vP.xz,vP.xz)*7.84e-8)*.25);`,
   venus: `vec4 gr = texture2D(tDet2, rot(vP.xz)/2.6), g2 = texture2D(tDet2, vP.xz/.61); dg = dg*1.15+(gr.rg*2.-1.)*.42+(g2.rg*2.-1.)*.3; alb = mix(vec3(.050,.043,.037), vec3(.155,.135,.112), dv.a)*(.7+.6*big)*(.42+.72*gr.a+.46*g2.a); alb *= .74+.36*dv.r; alb = mix(alb, vec3(.062,.052,.043)*(.6+.8*dv.g), smoothstep(.50,.66,big*.6+(1.-dv.r)*.35)*.8);`,
+  patagonia: `vec3 cf = texture2D(tCf, vP.xz/100000.+.5).rgb, cn = texture2D(tC, uvN).rgb, c = mix(cf, cn, inN); { float cl = dot(c, vec3(.3,.59,.11)); c = mix(c, vec3(cl)*vec3(1.,1.02,.94), mix(.42, .85, smoothstep(.35, .75, cl))*smoothstep(600., 5000., dist)); } dg += ((texture2D(tDet2, vP.xz/830.).rg*2.-1.)*smoothstep(200., 900., dist)*.5+(texture2D(tDet2, rot(vP.xz)/6100.).rg*2.-1.)*smoothstep(2500., 9000., dist)*.55)*smoothstep(1., .9, nL.y); c *= vec3(.46,.45,.41)*(.62+.5*dv.a*dk+.25*(1.-dk)+.24*big);
+  steep = smoothstep(.93, .72, nL.y); float grass = smoothstep(.40, .62, big*.75+dv.b*.22), nearD = 1.-smoothstep(90., 700., dist);
+  vec3 soil = mix(vec3(.115,.088,.062), vec3(.20,.165,.12), dv.a), herb = mix(vec3(.135,.125,.052), vec3(.23,.19,.085), dv.a*.7+dv.r*.3), ston = mix(vec3(.105,.10,.092), vec3(.235,.225,.205), dv.a)*(.75+.5*big);
+  vec3 g = mix(soil, herb, grass*.85); g = mix(g, ston, max(steep, smoothstep(.56, .72, dv.b*.5+(1.-big)*.55)*.6)); alb = mix(c, g, nearD*.86);
+  float bank = smoothstep(-13.-6.*big, -3., sh); alb = mix(alb, ston*mix(1., .8+.5*dv.g, .6), bank); dg *= 1.+.7*max(bank, steep); alb *= mix(1., .50, smoothstep(-1.6-dv.a, -.2, sh)); alb = mix(alb, vec3(.72,.75,.78), smoothstep(1500., 1900., vP.y+dot(vP.xz,vP.xz)*7.84e-8+(big-.5)*500.)*smoothstep(.45, .8, nL.y)*.35);`,
+  titan: `steep = smoothstep(.93, .70, nL.y); alb = mix(vec3(.085,.058,.036), vec3(.21,.155,.10), dv.a)*(.66+.7*big); alb = mix(alb, vec3(.27,.215,.15)*(.6+.6*dv.a), smoothstep(.55, .72, dv.b*.6+big*.4)*.6*(1.-steep));
+  float beds = texture2D(tDet, vec2(vP.y*.021, (vP.x+vP.z)*.0012)).a; alb *= mix(1., .42+1.15*beds, steep); vec4 sl = texture2D(tDet2, rot(vP.xz)/37.); dg += (sl.rg*2.-1.)*.35*steep; alb *= mix(1., .46, smoothstep(-5.-3.*dv.a, -.5, sh));`,
+  io: `vec4 k1 = texture2D(tDet2, vP.xz/830.), k2 = texture2D(tDet2, rot(vP.xz)/6100.); dg = dg*dk+(k1.rg*2.-1.)*smoothstep(150., 700., dist)*.5; vec3 c = texture2D(tCf, uvF).rgb;
+  vec3 sul = mix(vec3(.44,.36,.14), vec3(.62,.56,.31), dv.a*.6+k1.a*.5); sul = mix(sul, vec3(.74,.72,.62), smoothstep(.50, .66, k1.a*.55+big*.5)*.75); sul = mix(sul, vec3(.42,.19,.07), smoothstep(.60, .72, texture2D(tDet, rot(vP.xz)/311.).a*.6+(1.-k1.a)*.42)*.7); sul = mix(sul, c*.72, smoothstep(900., 6000., dist));
+  float lob = smoothstep(-210., -70., sh+(big-.5)*190.)*.94; lob = max(lob, smoothstep(.60, .68, k2.a*.55+k1.a*.22+big*.26)*.85*(1.-smoothstep(900., 5000., dist))); { float rim = r0/uLn+(texture2D(tDet, vP.xz/1911.).a-.5)*.7; lob *= 1.-smoothstep(.42, .80, rim)*smoothstep(500., 2500., dist); } vec4 pa = texture2D(tDet2, rot(vP.xz)/13.); vec3 bas = mix(vec3(.016,.014,.0135), vec3(.055,.047,.042), dv.a*.7+pa.a*.35); bas = mix(bas, vec3(.27,.23,.11), smoothstep(.62, .80, dv.b*.55+big*.42)*.4*(1.-smoothstep(-120., -45., sh)));
+  alb = mix(sul*(.6+.5*dv.a), bas*.62, min(1., lob*1.06)); dg = mix(dg, (pa.rg*2.-1.)*.8+dg*.6, lob*(1.-smoothstep(120., 500., dist)));
+  float hot = exp(min(0., sh+.8)*.17); glow = vec3(1.,.16,.018)*exp(min(0., sh+.8)*.11)*alb*1.1 + vec3(1.1,.13,.01)*smoothstep(-3.4, -.7, sh)*smoothstep(.50, .22, pa.a*.6+pa.b*.4)*1.1;`,
+  enceladus: `vec4 k1 = texture2D(tDet2, vP.xz/830.), k2 = texture2D(tDet2, rot(vP.xz)/6100.); dg = dg*dk*.75 + (k1.rg*2.-1.)*smoothstep(150., 700., dist)*.55 + (k2.rg*2.-1.)*smoothstep(1500., 6000., dist)*.9 + (texture2D(tDet2, rot(rot(vP.xz))/31000.).rg*2.-1.)*smoothstep(8000., 20000., dist)*.7; steep = smoothstep(.97, .86, nL.y);
+  alb = vec3(.84,.875,.91)*(.80+.22*dv.a+.08*big); alb = mix(alb, vec3(.50,.68,.80)*(.75+.4*k1.a), smoothstep(.45, .75, steep*.6+(1.-big)*.5)*.40); alb = mix(alb, vec3(.42,.62,.74), smoothstep(-190., -300., vP.y+dot(vP.xz,vP.xz)*1.98e-6)*.5*step(r0, uLn));`,
+  pluto: `vec4 k1 = texture2D(tDet2, vP.xz/830.), k2 = texture2D(tDet2, rot(vP.xz)/6100.); dg = dg*dk*.7 + (k1.rg*2.-1.)*smoothstep(150., 700., dist)*.35 + (k2.rg*2.-1.)*smoothstep(1500., 6000., dist)*.4; float g = texture2D(tCf, uvF).r, mt = smoothstep(130., 420., vP.y+dot(vP.xz,vP.xz)*4.2e-7); steep = smoothstep(.95, .75, nL.y);
+  vec3 n2 = vec3(.80,.725,.625)*(.80+.24*dv.a+.12*big); n2 = mix(n2, vec3(.62,.52,.42), smoothstep(.55, .75, dv.b*.4+(1.-big)*.6)*.45); n2 = mix(n2, vec3(.46,.34,.25)*(.7+.5*dv.a), smoothstep(-7., -18., vP.y+dot(vP.xz,vP.xz)*4.2e-7)*inN*.55); vec3 wat = mix(vec3(.30,.20,.145), vec3(.78,.74,.68), smoothstep(.28, .72, g*.55+k2.a*.35+dv.a*.12-steep*.10)); alb = mix(n2, wat, mt);`,
 }
 const RED = /* glsl */ `vec3 cOut = gl_FragColor.rgb;
 #ifdef AIR
@@ -154,50 +179,54 @@ const RED = /* glsl */ `vec3 cOut = gl_FragColor.rgb;
   gl_FragColor = vec4(tone(cOut), 1.);`
 
 /** Material iluminado de three.js con el albedo, la normal, la sombra del relieve y el aire de cada sitio. */
-export function groundMaterial(kind: Ground['kind'], u: Record<string, IUniform>, air: boolean, rock: boolean) {
+export function groundMaterial(kind: Ground['kind'], u: Record<string, IUniform>, air: boolean, rock: boolean, plant = false, river = false, cL: [number, number] = [256, 780]) {
   const m = new MeshLambertMaterial(), slab = kind === 'venus'
   m.defines = { DS: slab ? '11.' : '3.1', DW: slab ? 'vec3(.95,.35,.35)' : kind === 'moon' || kind === 'mercury' ? 'vec3(.42,.34,.45)' : 'vec3(.36,.30,.42)' }
-  if (air) m.defines.AIR = 1; if (rock) m.defines.ROCK = 1
+  if (air) m.defines.AIR = 1; if (rock) m.defines.ROCK = 1; if (plant) { m.defines.PLANT = 1; m.side = DoubleSide } if (river) m.defines.RIVER = 1; const cols = { mars: '.27,.145,.08', earth: '.36,.26,.18', venus: '.09,.078,.066', moon: '.135,.13,.122', mercury: '.1,.092,.084', patagonia: '.13,.115,.075', titan: '.15,.105,.065', io: '.40,.34,.16', enceladus: '.84,.87,.90', pluto: '.76,.68,.58' }
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u)
-    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vP, vNl; uniform float uNearer;\n${rock ? 'varying float vTone;' : ''}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${rock ? 'vP = (instanceMatrix*vec4(position,1.)).xyz; vNl = normalize(mat3(instanceMatrix)*(normal/vec3(dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz),dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz),dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz)))); vTone = fract(instanceMatrix[3].x*7.31);' : 'vP = position; vNl = normal;'}`)
+    s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vP, vNl; uniform float uNearer;\n${rock ? 'varying float vTone;' : ''}${plant ? 'attribute vec3 aCol; varying vec3 vCol; uniform float uT;' : ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${rock ? 'vP = (instanceMatrix*vec4(position,1.)).xyz; vNl = normalize(mat3(instanceMatrix)*(normal/vec3(dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz),dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz),dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz)))); vTone = fract(instanceMatrix[3].x*7.31);' + (plant ? 'vCol = aCol; { float q = position.y*position.y*length(instanceMatrix[1].xyz), t = uT*1.7+instanceMatrix[3].x*.13+instanceMatrix[3].z*.09; transformed += (vec3(sin(t)+.4*sin(t*2.7+position.x*3.), 0., cos(t*.8))*.030*q)*mat3(instanceMatrix)/dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz); }' : '') : 'vP = position; vNl = normal;'}`)
       .replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\nvFragDepth = 1. + gl_Position.w*uNearer;\n#endif')
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${rock ? 'varying float vTone; const vec3 uDustC = vec3(' + ({ mars: '.27,.145,.08', earth: '.36,.26,.18', venus: '.09,.078,.066', moon: '.135,.13,.122', mercury: '.1,.092,.084' })[kind] + ');' : ''}\n${PARS}`)
-      .replace('#include <map_fragment>', ALB.replace('SURF', SURF[kind]))
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${rock ? `varying float vTone; ${plant ? 'varying vec3 vCol;' : ''} const vec3 uDustC = vec3(${cols[kind]});` : ''}\n${PARS}`)
+      .replace('#include <map_fragment>', ALB.replace('SURF', SURF[kind]).replace('ROCKFX', kind === 'io' ? 'alb *= mix(1., .28, smoothstep(-190., -60., sh)); glow = vec3(1.,.16,.018)*exp(min(0., sh)*.17)*alb*6.*max(0., .6-nL.y*.5);' : river ? 'alb *= mix(1., .55, smoothstep(-1.5, 0., sh));' : '').replaceAll('1560.', (cL[1] * 2).toFixed(1)).replaceAll('512.', (cL[0] * 2).toFixed(1)).replace('smoothstep(660., 770., r0)', `smoothstep(${(cL[1] * .846).toFixed(1)}, ${(cL[1] * .987).toFixed(1)}, r0)`))
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glow;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize(mat3(viewMatrix)*(uSite*nL));')
       .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= sunSeen;'))
       .replace('#include <tonemapping_fragment>', RED).replace('#include <colorspace_fragment>', '')
   }
-  m.customProgramCacheKey = () => `suelo-${kind}-${air}-${rock}`
+  m.customProgramCacheKey = () => `suelo-${kind}-${air}-${rock}-${plant}-${river}-${cL}`
   return m
 }
 
 // --- terreno -------------------------------------------------------------------------
 export class Terrain {
   group = new Group(); rocks: { x: number; z: number; r: number }[] = []
-  private tex: Texture[] = []; private near!: HeightMap; private far!: HeightMap; private shade: Shade[] = []; private mats: MeshLambertMaterial[] = []
-  constructor(private g: Ground, private R: number, private u: Record<string, IUniform>, private air: boolean, private mobile: boolean) {}
+  private tex: Texture[] = []; private near!: HeightMap; private far!: HeightMap; private shade: Shade[] = []; private mats: MeshLambertMaterial[] = []; river: River | null = null
+  constructor(private g: Ground, private R: number, private u: Record<string, IUniform>, private air: boolean, private mobile: boolean, private wet = false) {}
 
   async load(id: string, clear: [number, number, number][], progress: (f: number) => void) {
     const m = await manifest(), mars = this.g.files, get = (k: string) => mars.includes(k) ? colorMap(`${id}_${k}`) : Promise.resolve(data(new Uint8Array([128, 128, 128, 255]), 1))
-    const [near, far, c, cm, cf] = await Promise.all([HeightMap.load(id + '_near', m[id + '_near']), HeightMap.load(id + '_far', m[id + '_far']), get('c'), get('cm'), get('cf')])
-    this.near = near; this.far = far; progress(.35); await pause()
+    const [near, far, c, cm, cf, river, flow] = await Promise.all([HeightMap.load(id + '_near', m[id + '_near']), HeightMap.load(id + '_far', m[id + '_far']), get('c'), get('cm'), get('cf'), this.wet ? River.load(id, m) : null, this.wet ? colorMap(id + '_flow') : null])
+    this.near = near; this.far = far; this.river = river; progress(.35); await pause()
     const set = (k: string, t: Texture) => { this.u[k] = { value: t }; this.tex.push(t) }
-    set('tC', c); set('tCm', cm); set('tCf', cf); set('tNn', near.normals()); await pause(); set('tNf', far.normals()); await pause(); set('tDet', await detail(this.g.kind === 'venus')); set('tDet2', this.g.craters ? await craterTile() : await detail(this.g.kind !== 'venus')); progress(.45); await pause()
+    if (flow) { flow.generateMipmaps = false; flow.minFilter = LinearFilter; set('tFlow', flow) } set('tC', c); set('tCm', cm); set('tCf', cf); set('tNn', near.normals()); await pause(); set('tNf', far.normals()); await pause(); set('tDet', await detail(this.g.kind === 'venus')); set('tDet2', this.g.craters ? await craterTile() : await detail(!['venus', 'enceladus', 'pluto'].includes(this.g.kind))); progress(.45); await pause()
     this.u.uLn = { value: near.m.L }; this.u.uLf = { value: far.m.L }; this.u.uRock = { value: new Vector3(...this.g.rocks.color) }
     this.shade = [new Shade(near), new Shade(far)]; set('tShN', this.shade[0].tex); set('tShF', this.shade[1].tex)
     const mesh = new Mesh(await this.build(f => progress(.45 + f * .45)), this.mat(false)); mesh.receiveShadow = true; mesh.frustumCulled = false; this.group.add(mesh)
-    this.scatter(clear); progress(1)
+    this.scatter(clear); if (this.g.kind === 'patagonia') await this.plant(id, clear[0]); progress(1)
   }
-  private mat(rock: boolean) { const m = groundMaterial(this.g.kind, this.u, this.air, rock); this.mats.push(m); return m }
+  private mat(rock: boolean, plant = false) { const m = groundMaterial(this.g.kind, this.u, this.air, rock, plant, this.wet, this.g.c); this.mats.push(m); return m }
 
   /** Altura del suelo en metros; x hacia el este, z hacia el sur. */
   height(x: number, z: number) {
     const r = Math.max(Math.abs(x), Math.abs(z)), Ln = this.near.m.L, w = 1 - smooth(Ln * .74, Ln * .97, r), Lf = this.far.m.L; let h = 0
     if (w > 0) h += this.near.at(x, z) * w
     if (w < 1) h += this.far.at(x, z) * (1 - w) * (r > Lf ? Math.exp(-(r - Lf) / Lf) : 1)
-    return h + this.fine(x, z, r) - (x * x + z * z) / (2 * this.R * 1000)
+    const curve = (x * x + z * z) / (2 * this.R * 1000); if (!this.river || r > this.river.L) return h + this.fine(x, z, r) - curve
+    const q = this.river.at(x, z).sd, l = this.river.level(x, z); h += this.fine(x, z, r) * (.25 + .75 * smooth(0, 14, Math.abs(q)))
+    if (q > 1.2) h = Math.min(h, l - .10 - .05 * Math.min(q, 6)); else if (q < -1.2 && q > -60) h = Math.max(h, l + .05 + .04 * Math.min(-q, 5))
+    return h - curve
   }
   private fine(x: number, z: number, r: number) {
     const k = this.g.rough; let h = 0
@@ -254,14 +283,20 @@ export class Terrain {
 
   private scatter(clear: [number, number, number][]) {
     const c = this.g.rocks, r = rng(77), n = Math.round(c.n * (this.mobile ? .5 : 1)), mat = this.mat(true), M = new Matrix4(), q = new Quaternion(), e = new Quaternion(), up = new Vector3(0, 1, 0), S = new Vector3(), O = new Vector3()
-    const kinds = [0, 1, 2, 3].map(i => rock(i, i === 3 ? 3 : this.mobile ? 1 : 2)), list: Matrix4[][] = kinds.map(() => [])
+    const kinds = [0, 1, 2, 3].map(i => rock(i, i === 3 ? 3 : this.mobile ? 1 : 2, c.round)), list: Matrix4[][] = kinds.map(() => [])
     for (let i = 0; i < n; i++) {
       const a = r() * 6.2832, d = 2 + 210 * r() ** .72, x = Math.cos(a) * d, z = Math.sin(a) * d, s = Math.min(c.max, c.min / (1 - r()) ** (1 / c.pow)), y = this.height(x, z)
       if (clear.some(k => Math.hypot(k[0] - x, k[1] - z) < k[2] + s) || noise(x / 17, z / 17) < -.12 + .3 * r() - .15) continue
+      if (this.river) { const q = this.river.at(x, z).sd; if (q > (this.g.kind === 'io' ? -1.6 : .35 + s * 1.2) || q < -34 && this.g.kind === 'patagonia' && r() < .72) continue }
       q.setFromAxisAngle(up, r() * 6.2832).multiply(e.setFromAxisAngle(O.set(r() - .5, 0, r() - .5).normalize(), r() * .5)); S.set(s * (.75 + .5 * r()), s * c.flat * (.7 + .6 * r()), s * (.75 + .5 * r()))
       list[s > .45 ? 3 : i % 3].push(M.clone().compose(O.set(x, y + S.y * .22, z), q, S)); if (s > .4) this.rocks.push({ x, z, r: s * .55 })
     }
     kinds.forEach((g, i) => { const m = new InstancedMesh(g, mat, list[i].length); list[i].forEach((k, j) => m.setMatrixAt(j, k)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m) })
+  }
+  private async plant(id: string, start: [number, number, number]) {
+    const b = await bitmap(id + '_c'), n = b.width, k = document.createElement('canvas'); k.width = k.height = n; const g = k.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); const d = g.getImageData(0, 0, n, n).data, L = this.near.m.L
+    const green = (x: number, z: number) => { const q = (Math.min(n - 1, Math.max(0, ((z + L) / (2 * L) * n) | 0)) * n + Math.min(n - 1, Math.max(0, ((x + L) / (2 * L) * n) | 0))) * 4, l = d[q] + d[q + 1] + d[q + 2]; return clamp01((d[q + 1] * 1.12 - d[q]) / 26 + .5) * smooth(330, 190, l) }
+    const f = flora(this.mat(true, true), (x, z) => this.height(x, z), green, (x, z) => this.river!.at(x, z).sd, [start[0], start[1]], this.mobile); this.group.add(...f.meshes); this.rocks.push(...f.trunks)
   }
   /** Sombras que las montañas proyectan; se recalculan por tramos cuando el Sol se mueve. */
   updateShade(sun: Vector3) { for (const s of this.shade) s.step(sun) }
@@ -269,14 +304,14 @@ export class Terrain {
 }
 
 /** Roca irregular a partir de un icosaedro cortado por planos y deformado con ruido. */
-function rock(seed: number, detailLevel: number) {
-  const g = new IcosahedronGeometry(.5, detailLevel), p = g.attributes.position as BufferAttribute, r = rng(seed * 31 + 9), v = new Vector3(), cuts = Array.from({ length: 9 }, () => ({ n: new Vector3(r() - .5, r() - .5, r() - .5).normalize(), d: .3 + r() * .13 }))
+function rock(seed: number, detailLevel: number, round = false) {
+  const g = new IcosahedronGeometry(.5, detailLevel), p = g.attributes.position as BufferAttribute, r = rng(seed * 31 + 9), v = new Vector3(), cuts = Array.from({ length: 9 }, () => ({ n: new Vector3(r() - .5, r() - .5, r() - .5).normalize(), d: round ? .42 + r() * .07 : .3 + r() * .13 }))
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i); for (const c of cuts) { const k = v.dot(c.n) - c.d; if (k > 0) v.addScaledVector(c.n, -k * .92) }
     const s = 1 + noise(v.x * 5 + seed * 9, v.y * 5 + v.z * 4) * .22 + noise(v.x * 13 + v.z * 9, v.y * 13 + seed) * .07; p.setXYZ(i, v.x * s, v.y * s, v.z * s)
   }
   g.deleteAttribute('uv'); g.computeVertexNormals()
-  if (detailLevel < 3) return g                                                           // facetas visibles en piedras pequeñas
+  if (detailLevel < 3 && !round) return g                                                           // facetas visibles en piedras pequeñas
   const nrm = g.attributes.normal as BufferAttribute, sum = new Map<string, Vector3>(), key = (i: number) => `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`
   for (let i = 0; i < p.count; i++) { const k = key(i), s = sum.get(k) ?? new Vector3(); s.add(v.fromBufferAttribute(nrm, i)); sum.set(k, s) }
   for (let i = 0; i < p.count; i++) { v.copy(sum.get(key(i))!).normalize(); nrm.setXYZ(i, v.x, v.y, v.z) }

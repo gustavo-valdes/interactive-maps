@@ -38,7 +38,7 @@ export class SkyLight {
     this.last = sinE; const a = this.air
     if (!a) { this.sun.setScalar(sinE > -.0047 ? E0 * Math.min(1, (sinE + .0047) / .0094) : 0); this.ambient.setScalar(.004); return true }
     if (a.cover) {
-      const k = E0 * Math.min(1, Math.max(0, sinE + .12)) ** .8, c = a.cover, B = .32 * k + .0006
+      const k = E0 * Math.min(1, Math.max(a.cover.min ?? 0, sinE + .12)) ** .8, c = a.cover, B = .32 * k + .0006
       this.sun.set(...c.light).multiplyScalar(B * Math.PI * .5); this.ambient.set(...c.light).multiplyScalar(B * Math.PI * .62); this.horizon.set(...c.horizon).multiplyScalar(B)
       for (let j = 0; j < EL; j++) { const e = Math.max(0, elev((j + .5) / EL)), m = Math.sin(e) ** .55; for (let i = 0; i < AZ; i++) put(this.lutR, j * AZ + i, [0, 1, 2].map(n => (c.horizon[n] + (c.zenith[n] - c.horizon[n]) * m) * B)) }
       this.lutR.needsUpdate = true; return true

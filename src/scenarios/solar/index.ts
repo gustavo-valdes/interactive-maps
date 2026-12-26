@@ -11,6 +11,7 @@ import { Hud } from './hud'
 import { RingField } from './ringfield'
 import { radec, Sky } from './sky'
 import { Landing } from './surface'
+import { Sound } from './surface/sound'
 import { XRPanel } from './xrpanel'
 
 const MIN = Date.UTC(1700, 0, 1), MAX = Date.UTC(2300, 0, 1)
@@ -21,7 +22,7 @@ export class SolarScenario implements Scenario {
   ctx!: Context
   bodies: BodyView[] = []; byId: Record<string, BodyView> = {}
   sun!: BodyView; sky!: Sky; flight!: Flight; hud!: Hud; panel!: XRPanel; ringField!: RingField
-  landing = new Landing(this)
+  landing = new Landing(this); sound = new Sound()
   time = Date.now(); rateIndex = 1; paused = false; live = true
   selected: BodyView | null = null
   layers: Record<Layer, boolean> = { labels: true, orbits: true, belt: true, constellations: false, ambient: false }
@@ -55,11 +56,11 @@ export class SolarScenario implements Scenario {
     this.hud = new Hud(this); this.panel = new XRPanel(this)
     this.select(e)
 
-    const inp = ctx.input
+    const inp = ctx.input; for (const e of ['pointerup', 'touchend', 'keydown']) addEventListener(e, () => this.sound.unlock(), { passive: true })
     inp.onTap = n => { const b = this.pick(this.screenRay(n), .02); if (b) this.select(b) }
     inp.onHover = n => { ctx.renderer.domElement.style.cursor = n && this.pick(this.screenRay(n), .012) ? 'pointer' : '' }
     inp.onKey = c => this.key(c)
-    inp.onXRSelect = r => { if (!this.panel.press(r)) { const b = this.pick(r, .045); if (b) { this.select(b); this.panel.show(true) } } }
+    inp.onXRSelect = r => { this.sound.unlock(); if (!this.panel.press(r)) { const b = this.pick(r, .045); if (b) { this.select(b); this.panel.show(true) } } }
     inp.onXRButton = (h, i) => { if (h === 'left' || i === 5) this.panel.show(!this.panel.mesh.visible); else if (i === 4) { if (this.landing.landed) this.landing.jump(); else if (this.selected) this.travel(this.selected) } }
     progress(1, 'Listo')
   }
@@ -70,7 +71,7 @@ export class SolarScenario implements Scenario {
     if (this.landing.phase !== 'no') return this.landing.leave(() => this.travel(b))
     this.ctx.input.gyro.settle(this.flight.quat); this.select(b); b.stream(true); this.flight.travel(b); this.hud?.sync()
   }
-  land(b: BodyView) { this.tour = null; this.ctx.input.gyro.settle(this.flight.quat); this.select(b); b.stream(true); this.landing.land(b); this.hud.sync() }
+  land(b: BodyView, id?: string) { this.tour = null; this.ctx.input.gyro.settle(this.flight.quat); this.select(b); b.stream(true); this.landing.land(b, id); this.hud.sync() }
   orbit() {
     if (this.landing.phase !== 'no') return this.landing.leave(() => this.orbit())
     this.ctx.input.gyro.settle(this.flight.quat); if (this.flight.mode === 'órbita') this.flight.cancel(); else this.flight.orbit(); this.hud.sync()
@@ -102,7 +103,7 @@ export class SolarScenario implements Scenario {
   }
   private key(c: string) {
     if (c === 'KeyP') this.togglePause(); else if (c === 'Period') this.setRate(this.rateIndex + 1); else if (c === 'Comma') this.setRate(this.rateIndex - 1)
-    else if (c === 'KeyO') this.orbit(); else if (c === 'KeyG' && this.selected) this.travel(this.selected); else if (c === 'KeyH') this.hud.toggleUi(); else if (c === 'Space') this.landing.jump()
+    else if (c === 'KeyO') this.orbit(); else if (c === 'KeyG' && this.selected) this.travel(this.selected); else if (c === 'KeyH') this.hud.toggleUi(); else if (c === 'KeyM') this.sound.toggle(); else if (c === 'Space') this.landing.jump()
     else if (c === 'KeyL') { if (this.landing.active) this.landing.leave(); else if (this.selected) this.land(this.selected) }
     else if (/^Digit[0-9]$/.test(c)) { const id = ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'][+c.slice(5)]; this.tour = null; this.travel(this.byId[id]) }
   }
@@ -176,7 +177,7 @@ export class SolarScenario implements Scenario {
     const h = this.ctx.renderer.domElement.clientHeight || 900
     this.sky.update(this.flight.pos, this.days, xr ? Math.max(.8, (this.ctx.renderer.xr.getBaseLayer() as XRWebGLLayer | null)?.framebufferHeight ?? 1700) / 1100 : this.ctx.renderer.getPixelRatio() * Math.max(.8, Math.min(1.5, h / 950)), this.clock, this.sun, this.dazzle)
     this.updateOrbits(); this.sky.belt.visible = this.layers.belt && !this.landing.low; this.sky.constellations.visible = this.layers.constellations && !(this.landing.low && this.landing.site?.air && this.landing.elevation > -.1)
-    if (xr) this.panel.update(dt); else this.hud.update()
+    this.sound.update(dt, this.landing); if (xr) this.panel.update(dt); else this.hud.update()
   }
   private neighbours(b: BodyView) {
     const root = b.data.parent ?? b.data.id
@@ -211,6 +212,6 @@ export class SolarScenario implements Scenario {
   }
 
   onXR(on: boolean) { this.ctx.input.gyro.stop(this.flight.quat); this.landing.absorb(); this.ctx.camera.position.set(0, 0, 0); this.ctx.camera.clearViewOffset(); this.hud.root.hidden = on; this.panel.enter(on) }
-  dispose() { this.bodies.forEach(b => { b.dispose(); b.group.removeFromParent() }); this.hud.root.remove(); this.panel.dispose() }
+  dispose() { if (this.sound.ctx) void this.sound.ctx.close(); this.bodies.forEach(b => { b.dispose(); b.group.removeFromParent() }); this.hud.root.remove(); this.panel.dispose() }
 }
 const tmp = new Vector3(), fwd = new Vector3()

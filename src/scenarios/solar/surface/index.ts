@@ -7,15 +7,17 @@ import { dateText } from '../format'
 import { cloudSea, cloudTexture, Lightning } from './clouds'
 import { Panorama } from './panorama'
 import { apollo, DECK, platform, venera } from './props'
-import { SITES, type Site } from './sites'
+import { plumes, type Plume } from './plumes'
+import { SITES, sitesOf, type Site } from './sites'
 import { skyDome } from './skydome'
 import { E0, SkyLight } from './skylight'
 import { lights, Terrain } from './terrain'
+import { waterMaterial, waterMesh, waterSurface, waveTile } from './water'
 
-export { SITES } from './sites'
+export { SITES, sitesOf, type Site } from './sites'
 export const EYE = 1.7, RADIUS = 150                                          // m
 /** Días terrestres entre dos mediodías. */
-const DAY: Record<string, number> = { mercury: 176, venus: 116.8, earth: 1, moon: 29.53, mars: 1.0275, jupiter: .4136, saturn: .4441, uranus: .7183, neptune: .6713 }
+const DAY: Record<string, number> = { mercury: 176, venus: 116.8, earth: 1, moon: 29.53, mars: 1.0275, jupiter: .4136, saturn: .4441, uranus: .7183, neptune: .6713, io: 1.769, enceladus: 1.370, titan: 15.945, pluto: 6.387 }
 export type Moment = 'amanecer' | 'mediodía' | 'atardecer' | 'noche'
 export type Phase = 'no' | 'viaje' | 'espera' | 'descenso' | 'suelo' | 'ascenso'
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x)), smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t) }
@@ -60,14 +62,16 @@ class World {
   }
   readonly fog0 = new Vector3()
   async load(s: SolarScenario) {
-    const { site, b, u } = this, id = b.data.id; this.fog0.copy(u.uFog.value)
+    const { site, b, u } = this, id = site.id!; this.fog0.copy(u.uFog.value)
     if (site.clouds) {
       const t = await cloudTexture(); u.tCloud.value = t; this.progress = .6
       this.sea = cloudSea(u, site.clouds, b.data.R, this.mobile); this.pan = await Panorama.create(u, this.mobile); this.root.add(this.sea, platform(u), this.pan.mesh); if (site.clouds.storm) this.storm = new Lightning()
     } else {
-      const clear: [number, number, number][] = [[site.start[0], site.start[1], 1.6]]; if (site.prop) { const r = site.prop === 'apolo' ? 6 : 1.9; clear.push([0, 0, r]); this.blocks.push({ x: 0, z: 0, r: site.prop === 'apolo' ? 3 : 1.35 }) }
-      this.terrain = new Terrain(site.ground!, b.data.R, u, !!site.air, this.mobile); this.root.add(this.terrain.group)
-      await this.terrain.load(id, clear, f => { this.progress = f * .9 }); this.blocks.push(...this.terrain.rocks.filter(r => r.r > .3))
+      const clear: [number, number, number][] = [[site.start[0], site.start[1], 2.4]], tile = site.water || site.plumes ? waveTile() : null; if (tile) this.tile = tile; if (site.prop) { const r = site.prop === 'apolo' ? 6 : 1.9; clear.push([0, 0, r]); this.blocks.push({ x: 0, z: 0, r: site.prop === 'apolo' ? 3 : 1.35 }) }
+      this.terrain = new Terrain(site.ground!, b.data.R, u, !!site.air, this.mobile, !!site.water); this.root.add(this.terrain.group)
+      await this.terrain.load(id, clear, f => { this.progress = f * .86 }); this.blocks.push(...this.terrain.rocks.filter(r => r.r > .3))
+      if (site.water && tile) { const v = this.terrain.river!, g = await waterMesh(v, (x, z) => this.height(x, z), b.data.R, this.mobile); this.root.add(waterSurface(g, waterMaterial(site.water, u, tile, site.ground!.files.includes('c'), !!site.air))) }
+      if (site.plumes && tile) { const p: Plume[] = site.plumes.list.map(([x, z, w, h, a]) => ({ x, y: this.height(x, z) - (site.plumes!.jet ? 14 : 1), z, w, h, a })); this.root.add(plumes(p, u, tile, site.plumes.jet, !!site.air)) }
       if (site.prop) { const o = site.prop === 'apolo' ? await apollo(u) : venera(u); o.position.y = this.height(0, 0) + (site.prop === 'apolo' ? -.06 : -.05); o.rotation.y = site.prop === 'apolo' ? .3 : .6; this.root.add(o) }
     }
     if (site.air) { this.dome = skyDome(u, !!site.clouds, !!site.air.cover); this.root.add(this.dome) }
@@ -76,7 +80,10 @@ class World {
     this.root.visible = false; this.progress = 1; this.ready = true
   }
   height(x: number, z: number) { return this.terrain?.height(x, z) ?? 0 }
-  dispose() { this.root.removeFromParent(); this.lamps.sky.removeFromParent(); this.lamps.sun.dispose(); this.terrain?.dispose(); this.pan?.dispose(); this.light.dispose(); this.root.traverse(o => { const m = o as Mesh; if (m.geometry) { m.geometry.dispose(); (m.material as { dispose(): void }).dispose() } }); if (this.u.tCloud.value !== BLACK) this.u.tCloud.value.dispose() }
+  /** Profundidad del líquido en un punto, m; negativa en tierra. */
+  depth(x: number, z: number) { const v = this.terrain?.river; return v ? v.at(x, z).sd < -3 ? -9 : v.level(x, z) - (x * x + z * z) / (2e3 * this.b.data.R) - this.height(x, z) : -9 }
+  private tile: { dispose(): void } | null = null
+  dispose() { this.tile?.dispose(); this.root.removeFromParent(); this.lamps.sky.removeFromParent(); this.lamps.sun.dispose(); this.terrain?.dispose(); this.pan?.dispose(); this.light.dispose(); this.root.traverse(o => { const m = o as Mesh; if (m.geometry) { m.geometry.dispose(); (m.material as { dispose(): void }).dispose() } }); if (this.u.tCloud.value !== BLACK) this.u.tCloud.value.dispose() }
 }
 
 /** Aterrizaje, exploración a pie y despegue, sin pantallas intermedias. */
@@ -87,11 +94,17 @@ export class Landing {
   yaw = 0; pitch = 0; eye = new Vector3()
   private w: World | null = null; private frame = siteFrame(0, 0, 1, 0); private Sq = new Quaternion()
   private t = 0; private p0 = new Vector3(); private q0 = new Quaternion(); private vy = 0; private air = false; private warned = false
-  private sweep: { a: number; b: number; t: number } | null = null; private then: (() => void) | null = null; private ground = 0; private seen = 1; private base = 0; private tick = 0; private note = ''
+  private sweep: { a: number; b: number; t: number } | null = null; private then: (() => void) | null = null; private ground = 0; private seen = 1; private base = 0; private tick = 0; private told = -1e9; private note = ''
   constructor(private s: SolarScenario) {}
 
   get active() { return this.phase !== 'no' && this.phase !== 'viaje' }
   get landed() { return this.phase === 'suelo' }
+  get river() { return this.w?.terrain?.river ?? null }
+  get airborne() { return this.air }
+  /** Profundidad del líquido bajo los pies, m. */
+  depth() { return this.w?.depth(this.eye.x, this.eye.z) ?? -9 }
+  /** Giro de la vista en el marco del lugar, para ubicar los sonidos. */
+  heading() { const f = this.forward(); return Math.atan2(-f.x, -f.z) }
   /** Cerca del suelo se ocultan las guías pensadas para el espacio. */
   get low() { return this.active && this.alt < 2e5 }
   get status() { const k = (this.w?.progress ?? 0) * (this.w?.pan && !this.w.pan.done ? .9 : 1); return this.phase === 'espera' ? this.w?.failed ? 'Descenso cancelado' : `Preparando el descenso: ${Math.round(k * 100)} %` : this.phase === 'descenso' ? 'Descendiendo' : this.phase === 'ascenso' ? 'Despegando' : 'A pie' }
@@ -99,16 +112,16 @@ export class Landing {
   labels(b: BodyView) { return !this.low || !this.site?.air ? true : !this.site.air.cover && (this.elevation < -.08 || b === this.s.sun || b.angular > .001) }
 
   // --- acciones ------------------------------------------------------------------
-  land(b: BodyView) {
-    if (!SITES[b.data.id] || this.body === b && this.phase !== 'no' && this.phase !== 'ascenso') return
-    if (this.active) return this.leave(() => this.land(b))
-    this.prepare(b); const f = this.s.flight
+  land(b: BodyView, id?: string) {
+    const site = id ? SITES[id] : sitesOf(b.data.id)[0]; if (!site || this.site === site && this.phase !== 'no' && this.phase !== 'ascenso') return
+    if (this.active) return this.leave(() => this.land(b, site.id))
+    this.prepare(b, site); const f = this.s.flight
     if (f.frame === b && b.dist < b.data.R * 9 && f.mode !== 'viaje') return this.begin()
     this.phase = 'viaje'; f.travel(b); this.s.hud.sync()
   }
   arrived(b: BodyView) { if (this.phase === 'viaje' && b === this.body) this.begin() }
-  private prepare(b: BodyView) {
-    this.w?.dispose(); this.body = b; const site = this.site = SITES[b.data.id], w = this.w = new World(site, b, this.s.ctx.quality.mobile)
+  private prepare(b: BodyView, site: Site) {
+    this.w?.dispose(); this.body = b; this.site = site; const w = this.w = new World(site, b, this.s.ctx.quality.mobile)
     this.frame = siteFrame(site.lat, site.lon, b.data.R, b.data.f); this.s.ctx.scene.add(w.root, w.lamps.sky); w.lamps.sky.visible = false
     w.load(this.s).catch(e => { console.error(e); w.failed = true; if (this.w === w) { this.s.hud.notice('No se pudo cargar el terreno. Revisa la conexión e inténtalo otra vez.'); this.reset() } })
   }
@@ -116,7 +129,7 @@ export class Landing {
     const s = this.s, b = this.body!, inp = s.ctx.input; this.phase = 'espera'; this.t = 0; this.warned = false; s.tour = null; s.flight.cancel(); s.flight.speed = 0
     inp.gyro.setLevel(true, s.flight.quat); s.flight.setFrame(b)
     const e = this.elev(s.time) * 57.3, lo = this.site!.air?.cover ? 25 : 14
-    if (e < lo || e > 72) { const g = this.find(this.site!.morning, 1); this.go(g.ms); this.note = `Adelanté la fecha al ${dateText(g.ms)} para llegar con luz de día.` } else this.note = ''
+    if (e < lo || e > 72 || this.site!.dusk) { let g = this.find(this.site!.morning, this.site!.dusk ? -1 : 1); if (!g.found) g = this.find(90, 0); if (this.site!.dusk || this.elev(g.ms) * 57.3 > e + 1) { this.go(g.ms); this.note = `Adelanté la fecha al ${dateText(g.ms)} para llegar con luz de día.` } else this.note = '' } else this.note = ''
     s.hud.sync(); s.hud.showBody(b); s.panel.draw()
   }
   private elev = (ms: number) => { const d = this.body!.data; return sunElevation(d.id, d.parent, Y.clone().applyQuaternion(this.frame.quat), ms) }
@@ -217,6 +230,10 @@ export class Landing {
     if (len > .02 && v.lengthSq() > 1e-4) {
       v.normalize().multiplyScalar(len * (inp.run ? 7.5 : 3.4) * dt); const c = Math.cos(this.yaw), s = Math.sin(this.yaw); let x = e.x + v.x * c + v.y * s, z = e.z - v.x * s + v.y * c
       for (const o of w.blocks) { const dx = x - o.x, dz = z - o.z, r = o.r + .3, q = Math.hypot(dx, dz); if (q < r && q > 1e-4) { x = o.x + dx / q * r; z = o.z + dz / q * r } }
+      if (this.site!.water) {                                                              // se puede vadear la orilla; en la lava no se entra
+        const hot = this.site!.water.kind === 'lava', wet = (x: number, z: number) => hot ? w.terrain!.river!.at(x, z).sd > -2.2 : w.depth(x, z) > .62
+        if (wet(x, z) && !wet(e.x, e.z)) { if (!wet(x, e.z)) z = e.z; else if (!wet(e.x, z)) x = e.x; else { x = e.x; z = e.z } if (this.s.time && performance.now() - this.told > 2e4) { this.told = performance.now(); this.s.hud.notice(this.site!.water.block) } }
+      }
       const r = Math.hypot(x, z); if (r > limit) { x *= limit / r; z *= limit / r; if (!this.warned && !this.site!.clouds) { this.warned = true; this.s.hud.notice(`Llegaste al borde de la zona explorable: un círculo de ${RADIUS} m de radio.`) } }
       e.x = x; e.z = z
     }
@@ -240,7 +257,7 @@ export class Landing {
     // Luz de las estrellas, aumentada: permite distinguir el suelo de noche
     if (fresh && !cover) { const k = site.air ? .02 * (1 - smooth(-.16, .02, sin)) : .02; L.ambient.x += k * .72; L.ambient.y += k * .86; L.ambient.z += k }
     // Exposición: compensa en parte la falta de luz, como el ojo al adaptarse
-    const lum = (v: Vector3) => v.x * .3 + v.y * .59 + v.z * .11, light = lum(L.sun) * Math.max(.12, sin) * (site.air ? 1 : .15 + .85 * this.seen) + lum(L.ambient) * 1.2 + (site.air ? lum(L.horizon) * 1.6 : 0), ref = E0 * .42, want = cover ? 1 : Math.min(site.air ? 26 : 9, Math.max(.82, (ref / (light + .004)) ** (site.adapt ?? (site.air ? .62 : .74))))
+    const lum = (v: Vector3) => v.x * .3 + v.y * .59 + v.z * .11, light = lum(L.sun) * Math.max(.12, sin) * (site.air ? 1 : .15 + .85 * this.seen) + lum(L.ambient) * 1.2 + (site.air ? lum(L.horizon) * 1.6 : 0), ref = E0 * .42, want = cover ? site.adapt ? Math.min(6, (.55 / (lum(L.sun) + .005)) ** site.adapt) : 1 : Math.min(site.air ? 26 : 9, Math.max(.82, (ref / (light + .004)) ** (site.adapt ?? (site.air ? .62 : .74))))
     this.gain += (want - this.gain) * (this.fresh ? 1 : 1 - Math.exp(-dt * 1.6)); this.fresh = false; u.uE.value = site.ev * this.gain
     u.uSunC.value.copy(L.sun); u.uAmbC.value.copy(L.ambient)
     const { sun: lamp, sky } = w.lamps; lamp.color.setRGB(L.sun.x, L.sun.y, L.sun.z); lamp.castShadow = (cover || sin > .015) && h < 3000; w.terrain?.updateShade(cover ? Y : sun)
@@ -256,7 +273,7 @@ export class Landing {
     s.sky.day = site.air ? u.uDome.value * smooth(.02, .12, Math.max(lum(L.horizon), lum(L.ambient) * .32) * u.uE.value) : .62 * smooth(-.02, .06, sin) * (1 - smooth(2e4, 2e5, h))
     const T = L.sun, n = u.uDome.value as number, g = (v: number) => 1 + (Math.sqrt(Math.max(.0, v / E0)) - 1) * n; if (site.air && !cover) { s.sky.uGlare.uTint.value.set(g(T.x), g(T.y), g(T.z)); s.sun.tint.set(g(T.x), g(T.y), g(T.z)) }
     if (w.pan?.done) { const k = 1 - smooth(200, 2600, h); w.pan.step(s.ctx.renderer, dt, false, k); w.sea!.visible = k < 1 }
-    w.pan?.mesh.position.copy(xz); if (w.storm && h < 5e4) w.storm.update(dt, u)
+    w.pan?.mesh.position.copy(xz); if (w.storm && h < 5e4 && w.storm.update(dt, u)) { const p = u.uFlashP.value as Vector3, a = this.heading(); s.sound.thunder(Math.hypot(p.x, p.z) / 1000, (p.x * Math.cos(a) - p.z * Math.sin(a)) / Math.hypot(p.x, p.z)) }
   }
   private gain = 1; private fresh = true
   private forward() { const d = new Vector3(0, 0, -1).applyQuaternion(this.s.ctx.input.gyro.head).applyQuaternion(this.s.flight.quat).applyQuaternion(this.Sq.clone().invert()); d.y = 0; return d.normalize() }

@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import type { BodyView } from './body'
 import { TOUR, type Layer, type SolarScenario } from './index'
 import { M } from './body'
-import { SITES, type Moment } from './surface'
+import { sitesOf, type Moment, type Site } from './surface'
 import { Gyro } from '../../core/gyro'
 import { dateText, distance, duration, num, rateName, timeText, velocity } from './format'
 
@@ -20,7 +20,7 @@ export class Hud {
   private tags = new Map<BodyView, HTMLButtonElement>(); private stars: { e: HTMLElement; dir: Vector3 }[] = []
   private date = el('strong'); private rate = el('span'); private speed = el('strong'); private where = el('span')
   private pause = this.button('Pausar', () => this.s.togglePause()); private orbitBtn = this.button('Orbitar', () => this.s.orbit())
-  private power = el('input'); private powerBox!: HTMLElement; private jump = this.button('Saltar', () => this.s.landing.jump()); private tourBar = el('div', 'tour'); private note = el('p', 'note'); private noteT = 0; private tick = -1e9
+  private power = el('input'); private powerBox!: HTMLElement; private jump = this.button('Saltar', () => this.s.landing.jump()); private tourBar = el('div', 'tour'); private snd!: HTMLButtonElement; private note = el('p', 'note'); private noteT = 0; private tick = -1e9
 
   constructor(private s: SolarScenario) {
     const top = el('header'), menu = el('details', 'menu')
@@ -30,23 +30,29 @@ export class Hud {
       const l = el('label'), c = el('input'); c.type = 'checkbox'; c.id = 'capa-' + id; c.checked = s.layers[id]; c.onchange = () => s.setLayer(id, c.checked)
       const t = el('span', '', name); if (hint) t.append(el('small', '', hint)); l.append(c, t); box.append(l)
     }
+    { const l = el('label'), c = el('input'); c.type = 'checkbox'; c.id = 'capa-sonido'; c.onchange = () => s.sound.toggle(c.checked); const t = el('span', '', 'Sonido'); t.append(el('small', '', 'Solo en tierra: en el espacio hay silencio')); l.append(c, t); box.append(l)
+      const m = this.button('', () => s.sound.toggle()); m.classList.add('snd'); s.sound.onChange = () => { const on = s.sound.on; c.checked = on; m.classList.toggle('mute', !on); m.ariaLabel = m.title = on ? 'Silenciar (M)' : 'Activar el sonido (M)' }
+      m.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path class="w" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.7a7.5 7.5 0 0 1 0 10.6"/><path class="x" d="m16 9.5 5 5m0-5-5 5"/></svg>'; s.sound.onChange(); this.snd = m }
     menu.append(box)
+    const pl = el('details', 'menu places'); pl.append(el('summary', '', 'Lugares')); const plBox = el('div', 'pop'); plBox.append(el('p', 'tip', 'Elige un lugar para viajar y descender.'))
+    for (const b of s.bodies) for (const x of sitesOf(b.data.id)) { const q = this.button(x.short, () => { pl.open = false; this.dests.classList.remove('open'); this.go(b, x) }); q.append(el('small', '', b.data.name)); q.style.setProperty('--c', b.data.color); plBox.append(q) }
+    pl.append(plBox)
     const ev = el('details', 'menu'); ev.append(el('summary', '', 'Eventos')); const evBox = el('div', 'pop')
     for (const [t, f] of [['Próximo eclipse de Sol', () => s.eclipse('solar')], ['Próximo eclipse de Luna', () => s.eclipse('lunar')], ['Volver a la fecha actual', () => s.now()]] as [string, () => void][]) evBox.append(this.button(t, () => { ev.open = false; f() }))
     ev.append(evBox)
     const help = el('details', 'menu'); help.append(el('summary', '', 'Controles')); const h = el('div', 'pop keys')
-    for (const [k, t] of [['Arrastrar', 'mirar alrededor'], ['W A S D', 'avanzar y desplazarse'], ['R F', 'subir y bajar'], ['Q E', 'inclinar la nave'], ['Rueda', 'potencia de los motores'], ['Espacio', 'impulso ×4'], ['0 a 9', 'viajar al Sol o a un planeta'], ['O', 'entrar en órbita'], [', y .', 'ritmo del tiempo'], ['P', 'pausar'], ['L', 'aterrizar o despegar'], ['H', 'ocultar la interfaz']]) { const r = el('div'); r.append(el('kbd', '', k), el('span', '', t)); h.append(r) }
+    for (const [k, t] of [['Arrastrar', 'mirar alrededor'], ['W A S D', 'avanzar y desplazarse'], ['R F', 'subir y bajar'], ['Q E', 'inclinar la nave'], ['Rueda', 'potencia de los motores'], ['Espacio', 'impulso ×4'], ['0 a 9', 'viajar al Sol o a un planeta'], ['O', 'entrar en órbita'], [', y .', 'ritmo del tiempo'], ['P', 'pausar'], ['L', 'aterrizar o despegar'], ['M', 'activar o silenciar el sonido'], ['H', 'ocultar la interfaz']]) { const r = el('div'); r.append(el('kbd', '', k), el('span', '', t)); h.append(r) }
     h.append(el('p', '', 'En tierra: W A S D para caminar, Mayús para correr y Espacio para saltar.'))
     h.append(el('p', '', 'En el teléfono: un dedo para mirar o el giroscopio para hacerlo moviendo el equipo, dos dedos para ajustar la potencia y la palanca para avanzar. En visor VR: palanca izquierda para volar, derecha para girar y subir, gatillo para elegir.'))
     const cr = el('p', '', 'Fuentes: ')
-    const links = [['Solar System Scope (CC BY 4.0)', 'https://www.solarsystemscope.com/textures/'], ['NASA y USGS Astrogeology', 'https://astrogeology.usgs.gov/search'], ['JPL Solar System Dynamics', 'https://ssd.jpl.nasa.gov/'], ['catálogo HYG (CC BY-SA 4.0)', 'https://codeberg.org/astronexus/hyg'], ['d3-celestial', 'https://github.com/ofrohn/d3-celestial'], ['terreno lunar: NASA/GSFC/Arizona State University', 'https://www.lroc.asu.edu/'], ['Atacama: contiene datos Copernicus Sentinel modificados 2026', 'https://dataspace.copernicus.eu/']]
+    const links = [['Solar System Scope (CC BY 4.0)', 'https://www.solarsystemscope.com/textures/'], ['NASA y USGS Astrogeology', 'https://astrogeology.usgs.gov/search'], ['JPL Solar System Dynamics', 'https://ssd.jpl.nasa.gov/'], ['catálogo HYG (CC BY-SA 4.0)', 'https://codeberg.org/astronexus/hyg'], ['d3-celestial', 'https://github.com/ofrohn/d3-celestial'], ['terreno lunar: NASA/GSFC/Arizona State University', 'https://www.lroc.asu.edu/'], ['Atacama y río Baker: contienen datos Copernicus Sentinel modificados 2026', 'https://dataspace.copernicus.eu/']]
     links.forEach(([t, u], i) => { const a = el('a', '', t); a.href = u; a.target = '_blank'; a.rel = 'noopener'; cr.append(a, i < links.length - 1 ? ', ' : '.') })
     h.append(cr); help.append(h)
     const list = this.button('Destinos', () => { this.dests.classList.toggle('open'); this.card.classList.remove('open') }); list.classList.add('only-small')
     const tour = this.button('Recorrido', () => s.startTour()); tour.append(el('span', 'larga', '\u00a0guiado'))
-    top.append(list, tour, ev, menu, help)
-    for (const d of [menu, ev, help]) d.addEventListener('toggle', () => { if (d.open) for (const o of [menu, ev, help]) if (o !== d) o.open = false })
-    s.ctx.renderer.domElement.addEventListener('pointerdown', () => { for (const o of [menu, ev, help]) o.open = false; this.dests.classList.remove('open') })
+    tour.classList.add('only-big'); top.append(list, pl, tour, ev, menu, help, this.snd)
+    const pops = [pl, menu, ev, help]; for (const d of pops) d.addEventListener('toggle', () => { if (d.open) for (const o of pops) if (o !== d) o.open = false })
+    s.ctx.renderer.domElement.addEventListener('pointerdown', () => { for (const o of pops) o.open = false; this.dests.classList.remove('open') })
 
     const foot = el('footer'), clock = el('div', 'clock'), eng = el('div', 'engine'), ctl = el('div', 'ctl')
     const slower = this.button('−', () => s.setRate(s.rateIndex - 1)), faster = this.button('+', () => s.setRate(s.rateIndex + 1))
@@ -91,7 +97,8 @@ export class Hud {
     const d = b.data, head = el('div', 'head'), h = el('h2', '', d.name), kind = d.parent ? `Luna de ${art(s.byId[d.parent].data.name)}` : d.kind[0].toUpperCase() + d.kind.slice(1)
     head.append(h, el('p', 'kind', kind)); head.onclick = () => this.card.classList.toggle('open')
     const go = this.button('Viajar', () => { s.tour = null; s.travel(b); this.card.classList.remove('open') }); go.className = 'go'; go.append(el('span', 'larga', `\u00a0${to(d.name)}`))
-    const acts = el('div', 'acts'), site = SITES[d.id]; acts.append(go); if (site) { const l = this.button(site.clouds ? 'Descender' : 'Aterrizar', () => { s.land(b); this.card.classList.remove('open') }); l.classList.add('land'); l.append(el('span', 'larga', `: ${site.short}`)); acts.append(l) }
+    const acts = el('div', 'acts'), sites = sitesOf(d.id); acts.append(go); if (sites.length === 1) { const l = this.button(sites[0].clouds ? 'Descender' : 'Aterrizar', () => this.go(b, sites[0])); l.classList.add('land'); l.append(el('span', 'larga', `: ${sites[0].short}`)); acts.append(l) }
+    const pick = el('div', 'sites'); if (sites.length > 1) pick.append(el('span', '', 'Aterrizar en'), ...sites.map(x => this.button(x.short, () => this.go(b, x))))
     const dl = el('dl'), row = (k: string, v: string | (() => string)) => { const r = el('div'), dd = el('dd'); r.append(el('dt', '', k), dd); dl.append(r); if (typeof v === 'string') dd.textContent = v; else { dd.textContent = v(); this.live.push([dd, v]) } }
     row('Distancia a la nave', () => distance(Math.max(0, b.dist - d.R)))
     if (d.id !== 'sun') {
@@ -101,19 +108,20 @@ export class Hud {
     const g = d.gm / d.R ** 2 * 1000; row('Gravedad', `${num(g, g < .1 ? 4 : 2)} m/s²` + (g > .1 && d.id !== 'earth' ? `: 70 kg se sentirían como ${num(70 * g / 9.8, g < 1 ? 1 : 0)}` : ''))
     if (d.day) row('Día', d.day); if (d.year) row(d.parent ? 'Órbita' : 'Año', d.year); if (d.temp) row('Temperatura', d.temp); if (d.moons) row('Lunas', d.moons)
     const look = el('p', 'look'); look.append(el('b', '', 'Qué observar. '), d.look)
-    const body = el('div', 'body'); body.append(el('p', '', d.text), look, dl); this.card.append(head, acts, body)
+    const body = el('div', 'body'); body.append(el('p', '', d.text), look, dl); this.card.append(head, acts); if (sites.length > 1) this.card.append(pick); this.card.append(body)
   }
+  private go(b: BodyView, x: Site) { this.s.land(b, x.id); this.card.classList.remove('open') }
   /** Ficha del lugar mientras se está en tierra. */
   private showSite(b: BodyView) {
     const s = this.s, L = s.landing, i = L.site!, d = b.data, head = el('div', 'head'), kind = el('p', 'kind'); this.live.push([kind, () => L.landed ? `${i.clouds ? 'Atmósfera' : 'Superficie'} de ${art(d.name)}` : L.status])
     kind.textContent = this.live[0][1](); head.append(el('h2', '', i.name), kind); head.onclick = () => this.card.classList.toggle('open')
-    const acts = el('div', 'acts'), go = this.button(L.landed || L.phase === 'ascenso' ? 'Despegar' : 'Cancelar', () => L.leave()); go.className = 'go'; acts.append(go)
+    const acts = el('div', 'acts'), go = this.button(L.landed || L.phase === 'ascenso' ? 'Despegar' : 'Cancelar', () => L.leave()); go.className = 'go'; acts.append(go); const others = sitesOf(d.id).filter(x => x !== i), pick = el('div', 'sites'); if (others.length) pick.append(el('span', '', 'También aquí'), ...others.map(x => this.button(x.short, () => this.go(b, x))))
     const day = el('div', 'day'); for (const m of ['amanecer', 'mediodía', 'atardecer', 'noche'] as Moment[]) day.append(this.button(cap(m), () => { L.moment(m); this.card.classList.remove('open') }))
     const dl = el('dl'), row = (k: string, v: string | (() => string)) => { const r = el('div'), dd = el('dd', '', typeof v === 'string' ? v : v()); r.append(el('dt', '', k), dd); dl.append(r); if (typeof v !== 'string') this.live.push([dd, v]) }
     const g = d.gm / d.R ** 2 * 1000, deg = (x: number, a: string, c: string) => `${num(Math.abs(x), 2)}° ${x < 0 ? c : a}`
     row('Altura del Sol', () => { const e = L.elevation * 57.2958; return e < -.3 ? `${num(-e)}° bajo el horizonte` : `${num(e)}° sobre el horizonte` })
     row('Gravedad', `${num(g / 9.81, 2)} veces la terrestre`); row('Temperatura', i.temp); row('Presión', i.press); row('Coordenadas', i.lon ? `${deg(i.lat, 'norte', 'sur')}, ${deg(i.lon > 180 ? i.lon - 360 : i.lon, 'este', 'oeste')}` : `Latitud ${deg(i.lat, 'norte', 'sur')}`)
-    const look = el('p', 'look'); look.append(el('b', '', 'Qué observar. '), i.look); const body = el('div', 'body'); body.append(day, el('p', '', i.text), look, dl, el('p', 'real', i.real)); this.card.append(head, acts, body)
+    const look = el('p', 'look'); look.append(el('b', '', 'Qué observar. '), i.look); const body = el('div', 'body'); body.append(day, el('p', '', i.text), look, dl, el('p', 'real', i.real), el('p', 'real', 'Sonido: ' + i.sound.note)); if (others.length) body.append(pick); this.card.append(head, acts, body)
   }
   arrive() { this.notice(matchMedia('(pointer: coarse)').matches ? 'Camina con la palanca y arrastra para mirar.' : 'Camina con W A S D, corre con Mayús y salta con Espacio.') }
   private dest(x: BodyView, sel: BodyView | null) { const e = this.button(x.data.name, () => { this.s.tour = null; this.s.travel(x); this.dests.classList.remove('open') }); e.style.setProperty('--c', x.data.color); if (x === sel) e.setAttribute('aria-current', 'true'); return e }

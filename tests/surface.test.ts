@@ -2,7 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import { describe, expect, it, vi } from 'vitest'
 vi.stubGlobal('matchMedia', () => ({ matches: false }))
 const { findSun, siteFrame, sunElevation } = await import('../src/scenarios/solar/surface')
-const { SITES } = await import('../src/scenarios/solar/surface/sites')
+const { SITES, sitesOf } = await import('../src/scenarios/solar/surface/sites')
 const { SkyLight } = await import('../src/scenarios/solar/surface/skylight')
 const { Gyro, heading } = await import('../src/core/gyro')
 const { BY_ID } = await import('../src/scenarios/solar/bodies')
@@ -49,4 +49,18 @@ describe('luz del cielo', () => {
 })
 describe('giroscopio en tierra', () => {
   it('calcula el rumbo del equipo', () => { for (const a of [-2, 0, .7, 3]) expect(Math.cos(heading(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), a)) - a)).toBeCloseTo(1); void Gyro })
+})
+
+describe('lugares nuevos', () => {
+  const at = (id: string, ms: number) => { const s = SITES[id]; return sunElevation(s.body!, BY_ID[s.body!].parent, new Vector3(0, 1, 0).applyQuaternion(siteFrame(s.lat, s.lon, 1, 0).quat), ms) * 57.2958 }
+  it('cada lugar pertenece a un astro existente y explica qué es real y cómo suena', () => {
+    const all = Object.values(SITES); expect(all.length).toBe(15); expect(new Set(all.map(s => s.short)).size).toBe(15)
+    for (const s of all) { expect(BY_ID[s.body!], s.id).toBeTruthy(); expect(sitesOf(s.body!)).toContain(s); expect(s.real.length).toBeGreaterThan(40); expect(s.sound.note.length).toBeGreaterThan(20) }
+    expect(sitesOf('earth').map(s => s.id)).toEqual(['earth', 'baker']); expect(sitesOf('mars').map(s => s.id)).toEqual(['mars', 'jezero'])
+  })
+  it('solo suena el viento donde hay aire', () => { for (const s of Object.values(SITES)) { if (!s.sound.air) expect(s.sound.wind, s.id).toBeUndefined(); if (s.body === 'moon' || s.body === 'mercury') expect(s.sound.air).toBe(0) } })
+  // Referencia: en el río Baker (47,1° sur) el Sol culmina a 90 − (47,12 − 23,44) grados en el solsticio de diciembre
+  it('reproduce la culminación del Sol en el río Baker', () => { let m = -90; for (let h = 0; h < 24; h += .1) m = Math.max(m, at('baker', Date.UTC(2026, 11, 21, h))); expect(m).toBeGreaterThan(66.0); expect(m).toBeLessThan(66.6) })
+  // En el polo sur de Encélado el Sol nunca sube más que la suma de la colatitud del lugar y la latitud subsolar (27° como máximo)
+  it('mantiene bajo el Sol en el polo sur de Encélado', () => { let m = -90; for (let h = 0; h < 34; h++) m = Math.max(m, at('enceladus', Date.UTC(2026, 11, 26, h))); expect(m).toBeGreaterThan(5); expect(m).toBeLessThan(36.4) })
 })

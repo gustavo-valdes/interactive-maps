@@ -78,13 +78,13 @@ void main(){
 }`, defines: { AIR: 1 },
   })); m.frustumCulled = false; return m
 }
-/** Relámpagos poco frecuentes, bajo las nubes. Se omiten si el sistema pide menos movimiento. */
+/** Relámpagos poco frecuentes, bajo las nubes. El destello se omite si el sistema pide menos movimiento. */
 export class Lightning {
   private next = 5; private t = 9; private calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+  /** Devuelve verdadero cuando cae uno nuevo. */
   update(dt: number, u: Record<string, IUniform>) {
-    if (this.calm) return
-    this.t += dt; this.next -= dt
-    if (this.next < 0) { this.next = 6 + Math.random() * 14; this.t = 0; const a = Math.random() * 6.28, r = 9000 + Math.random() * 40000; u.uFlashP.value.set(Math.cos(a) * r, -1100, Math.sin(a) * r) }
-    u.uFlash.value = 1.1 * Math.exp(-this.t * 5) * Math.min(1, this.t * 14)
+    this.t += dt; this.next -= dt; let hit = false
+    if (this.next < 0) { hit = true; this.next = 6 + Math.random() * 14; this.t = 0; const a = Math.random() * 6.28, r = 9000 + Math.random() * 40000; u.uFlashP.value.set(Math.cos(a) * r, -1100, Math.sin(a) * r) }
+    u.uFlash.value = this.calm ? 0 : 1.1 * Math.exp(-this.t * 5) * Math.min(1, this.t * 14); return hit
   }
 }

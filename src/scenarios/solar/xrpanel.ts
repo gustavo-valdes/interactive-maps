@@ -2,7 +2,7 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Group
 import type { Ray } from '../../core/input'
 import type { SolarScenario } from './index'
 import { to } from './hud'
-import { SITES, type Moment } from './surface'
+import { sitesOf, type Moment } from './surface'
 import { dateText, distance, rateName, timeText, velocity } from './format'
 
 const W = 1400, H = 820, INK = '#f3efe8', DIM = '#a9a59d', ACC = '#ff7a5c'
@@ -57,17 +57,17 @@ export class XRPanel {
     if (L.active && sel === L.body) {
       const i = L.site!; c.fillStyle = INK; F(54, 600, 'Barlow Condensed'); c.fillText(i.name, 500, 98, 860); c.fillStyle = DIM; F(28); c.fillText(L.landed ? sel!.data.name : L.status, 500, 142)
       c.fillStyle = INK; F(29); let y = 192; for (const l of wrap(c, i.text, 850).slice(0, 5)) { c.fillText(l, 500, y); y += 38 }
-      ;(['amanecer', 'mediodía', 'atardecer', 'noche'] as Moment[]).forEach((m, k) => btn(500 + k * 216, 396, 204, 58, m[0].toUpperCase() + m.slice(1), () => L.moment(m))); btn(500, 464, 420, 50, L.landed ? 'Despegar' : 'Cancelar', () => L.leave(), true)
+      ;(['amanecer', 'mediodía', 'atardecer', 'noche'] as Moment[]).forEach((m, k) => btn(500 + k * 216, 396, 204, 58, m[0].toUpperCase() + m.slice(1), () => L.moment(m))); { const o = sitesOf(sel!.data.id).filter(x => x !== i); btn(500, 464, 420, 50, L.landed ? 'Despegar' : 'Cancelar', () => L.leave(), true); o.forEach((x, j) => btn(932 + j * 432, 464, 420, 50, `Ir a: ${x.short}`, () => s.land(sel!, x.id))) }
     } else if (sel) {
       c.fillStyle = INK; F(66, 600, 'Barlow Condensed'); c.fillText(sel.data.name, 500, 98)
       c.fillStyle = DIM; F(28); c.fillText(`${distance(Math.max(0, sel.dist - sel.data.R))} de la nave`, 500, 142)
       c.fillStyle = INK; F(30); let y = 196; for (const l of wrap(c, sel.data.text, 850).slice(0, 5)) { c.fillText(l, 500, y); y += 40 }
-      const k = SITES[sel.data.id], bw = k ? 276 : 420; btn(500, 418, bw, 66, s.flight.mode === 'viaje' ? 'En viaje' : `Viajar ${to(sel.data.name)}`, () => s.travel(sel)); if (k) btn(790, 418, 276, 66, k.clouds ? 'Descender' : 'Aterrizar', () => s.land(sel)); btn(k ? 1080 : 936, 418, bw, 66, s.flight.mode === 'órbita' ? 'Salir de la órbita' : 'Orbitar aquí', () => s.orbit(), s.flight.mode === 'órbita')
+      const k = sitesOf(sel.data.id), n = k.length + 2, bw = (856 - 12 * (n - 1)) / n, bx = (i: number) => 500 + i * (bw + 12); btn(bx(0), 418, bw, 66, s.flight.mode === 'viaje' ? 'En viaje' : n > 3 ? 'Viajar' : `Viajar ${to(sel.data.name)}`, () => s.travel(sel)); k.forEach((l, i) => btn(bx(i + 1), 418, bw, 66, k.length > 1 ? l.short : l.clouds ? 'Descender' : 'Aterrizar', () => s.land(sel, l.id))); btn(bx(n - 1), 418, bw, 66, s.flight.mode === 'órbita' ? 'Salir de la órbita' : 'Orbitar aquí', () => s.orbit(), s.flight.mode === 'órbita')
     }
     const y = H - 104
     btn(40, y, 90, 64, '−', () => s.setRate(s.rateIndex - 1)); btn(142, y, 160, 64, s.paused ? 'Seguir' : 'Pausa', () => s.togglePause()); btn(314, y, 90, 64, '+', () => s.setRate(s.rateIndex + 1))
     c.fillStyle = INK; F(30, 500); c.fillText(`${dateText(s.time)}, ${timeText(s.time)}`, 500, y + 26); c.fillStyle = DIM; F(26); c.fillText(`${s.paused ? 'en pausa' : rateName(s.rateIndex)} · ${velocity(s.flight.speed)}`, 500, y + 60)
-    btn(1016, y, 160, 64, 'Órbitas', () => { s.setLayer('orbits', !s.layers.orbits) }, s.layers.orbits); btn(1188, y, 168, 64, 'Salir de VR', () => { s.ctx.renderer.xr.getSession()?.end() })
+    if (L.active) btn(1016, y, 160, 64, 'Sonido', () => s.sound.toggle(), s.sound.on); else btn(1016, y, 160, 64, 'Órbitas', () => { s.setLayer('orbits', !s.layers.orbits) }, s.layers.orbits); btn(1188, y, 168, 64, 'Salir de VR', () => { s.ctx.renderer.xr.getSession()?.end() })
     this.tex.needsUpdate = true
   }
 
