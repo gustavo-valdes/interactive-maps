@@ -11,7 +11,9 @@ npm test          # pruebas de efemérides, vuelo, giroscopio y superficie
 npm run build     # sitio estático en dist/
 ```
 
-`dist/` puede publicarse en cualquier servidor de archivos. La realidad virtual exige HTTPS (o `localhost`).
+Cada cambio en `main` se prueba, se compila y se despliega en <https://gustavo-valdes.github.io/interactive-maps/> mediante `.github/workflows/pages.yml`. En la configuración del repositorio, *Settings → Pages → Source* debe estar en *GitHub Actions*.
+
+`dist/` también puede publicarse en cualquier servidor de archivos. La realidad virtual exige HTTPS (o `localhost`).
 
 | Acción | Computador | Teléfono | Visor VR |
 | --- | --- | --- | --- |
