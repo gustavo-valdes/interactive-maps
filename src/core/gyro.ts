@@ -1,0 +1,72 @@
+import { MathUtils, Quaternion, Vector3 } from 'three'
+
+/** Orientación de la vista en un mundo con y hacia arriba, a partir de los ángulos del estándar DeviceOrientation (grados). */
+export function deviceQuaternion(alpha: number, beta: number, gamma: number, screenAngle: number, out = new Quaternion()) {
+  const r = MathUtils.degToRad
+  return out.copy(BACK).multiply(q.setFromAxisAngle(Z, r(alpha))).multiply(q.setFromAxisAngle(X, r(beta))).multiply(q.setFromAxisAngle(Y, r(gamma))).multiply(q.setFromAxisAngle(Z, -r(screenAngle)))
+}
+const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1), q = new Quaternion()
+const BACK = new Quaternion().setFromAxisAngle(X, -Math.PI / 2)      // de z hacia arriba (sensor) a y hacia arriba (escena)
+
+export type GyroResult = 'activo' | 'repetir' | 'rechazado' | 'sin sensor'
+interface Permissions { state(n: string): unknown; request(n: string[]): Promise<unknown> }
+type Asks = { requestPermission?: () => Promise<string> }
+
+/**
+ * Mirar moviendo el teléfono. `head` es el giro del teléfono desde la postura en que se activó,
+ * equivalente a la orientación de la cabeza en un visor.
+ */
+export class Gyro {
+  readonly head = new Quaternion()
+  active = false
+  onChange: () => void = () => {}
+  private dev = new Quaternion(); private ref = new Quaternion(); private seen = false
+  private host: Permissions | null = null; private allowed = true
+
+  /** Solo tiene sentido en teléfonos y tabletas; los visores ya siguen la cabeza. */
+  static get supported() { return 'DeviceOrientationEvent' in window && matchMedia('(pointer: coarse)').matches && !/OculusBrowser|Quest|Pico|Wolvic/i.test(navigator.userAgent) }
+
+  constructor() {
+    // Dentro de claude.ai, el alojamiento pide su propio permiso antes que el navegador
+    const c = (window as unknown as { claude?: { use(n: string): Promise<Permissions | null> } }).claude
+    if (c?.use && Gyro.supported) c.use('permissions').then(async p => { this.host = p; if (p) this.allowed = await p.state('motion') === 'granted' }).catch(() => {})
+  }
+
+  /** Debe llamarse desde un toque del usuario: iOS lo exige para mostrar su permiso. */
+  async start(): Promise<GyroResult> {
+    if (this.active) return 'activo'
+    let asked = false
+    if (this.host && !this.allowed) {
+      asked = true
+      try { await this.host.request(['motion']); const s = await this.host.state('motion'); this.allowed = s === 'granted'; if (s === 'unavailable') return 'sin sensor'; if (!this.allowed) return 'rechazado' } catch { return 'rechazado' }
+    }
+    const ask = (DeviceOrientationEvent as unknown as Asks).requestPermission
+    if (ask) {
+      try { if (await ask.call(DeviceOrientationEvent) !== 'granted') return 'rechazado' }
+      catch { return asked ? 'repetir' : 'sin sensor' }           // tras el primer permiso, el toque original ya no es válido
+    }
+    this.seen = false; addEventListener('deviceorientation', this.read)
+    const end = performance.now() + 1500
+    while (!this.seen && performance.now() < end) await new Promise(r => setTimeout(r, 50))
+    if (!this.seen) { removeEventListener('deviceorientation', this.read); return 'sin sensor' }
+    this.ref.copy(this.dev); this.head.identity(); this.active = true; this.onChange()
+    return 'activo'
+  }
+  /** Se detiene sin que la vista salte: `ship` absorbe el giro acumulado. */
+  stop(ship: Quaternion) {
+    if (!this.active) return
+    this.settle(ship); this.active = false; removeEventListener('deviceorientation', this.read); this.onChange()
+  }
+  /** Traspasa a la nave el giro acumulado: la postura actual del teléfono pasa a ser «al frente». */
+  settle(ship: Quaternion) {
+    if (!this.active) return
+    ship.multiply(this.head).normalize(); this.ref.multiply(this.head).normalize(); this.head.identity()
+  }
+  update(dt: number) { if (this.active) this.head.slerp(q.copy(this.ref).invert().multiply(this.dev), 1 - Math.exp(-dt * 28)) }
+
+  private read = (e: DeviceOrientationEvent) => {
+    if (e.alpha === null || e.beta === null || e.gamma === null) return
+    const angle = screen.orientation?.angle ?? (window as unknown as { orientation?: number }).orientation ?? 0
+    deviceQuaternion(e.alpha, e.beta, e.gamma, angle, this.dev); this.seen = true
+  }
+}

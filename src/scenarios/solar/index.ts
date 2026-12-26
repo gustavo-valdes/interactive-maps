@@ -64,8 +64,8 @@ export class SolarScenario implements Scenario {
 
   // --- acciones de la interfaz -------------------------------------------------
   select(b: BodyView | null) { this.selected = b; this.hud?.showBody(b); this.panel?.draw() }
-  travel(b: BodyView) { this.select(b); b.stream(true); this.flight.travel(b); this.hud?.sync() }
-  orbit() { if (this.flight.mode === 'órbita') this.flight.cancel(); else this.flight.orbit(); this.hud.sync() }
+  travel(b: BodyView) { this.ctx.input.gyro.settle(this.flight.quat); this.select(b); b.stream(true); this.flight.travel(b); this.hud?.sync() }
+  orbit() { this.ctx.input.gyro.settle(this.flight.quat); if (this.flight.mode === 'órbita') this.flight.cancel(); else this.flight.orbit(); this.hud.sync() }
   setRate(i: number) { this.rateIndex = Math.max(-RATES.length, Math.min(RATES.length, i || (this.rateIndex > 0 ? -1 : 1))); this.live = false; this.paused = false; this.hud.sync() }
   togglePause() { this.paused = !this.paused; this.live = false; this.hud.sync() }
   setTime(ms: number) { this.time = Math.min(MAX, Math.max(MIN, ms)); this.live = false; this.hud.sync() }
@@ -81,7 +81,7 @@ export class SolarScenario implements Scenario {
   endTour() { this.tour = null; this.hud.sync() }
   /** Lleva la fecha al próximo eclipse y ubica la nave donde se aprecia la sombra. */
   eclipse(kind: 'solar' | 'lunar') {
-    this.tour = null
+    this.tour = null; this.ctx.input.gyro.settle(this.flight.quat)
     const from = new Date(this.time + 864e5), e = kind === 'solar' ? SearchGlobalSolarEclipse(from) : SearchLunarEclipse(from)
     let k = e.kind as string, peak = e.peak
     for (let i = 0; i < 12 && (k === 'penumbral' || k === 'partial'); i++) { const n = kind === 'solar' ? NextGlobalSolarEclipse(peak) : NextLunarEclipse(peak); k = n.kind as string; peak = n.peak }
@@ -161,7 +161,7 @@ export class SolarScenario implements Scenario {
     let g = Math.min(1, this.sun.angular * 3)
     for (const b of this.bodies) if (b !== this.sun && b.angular > .05) { const lit = .5 - .5 * b.rel.dot(tmp.copy(this.sun.rel).sub(b.rel).normalize()) / b.dist; g = Math.max(g, Math.min(1, b.angular / .7) * lit) }
     // Mirar de frente al Sol también reduce la visibilidad del fondo
-    const facing = tmp.copy(this.sun.rel).normalize().dot(fwd.set(0, 0, -1).applyQuaternion(this.flight.quat))
+    const facing = tmp.copy(this.sun.rel).normalize().dot(fwd.set(0, 0, -1).applyQuaternion(this.ctx.input.gyro.head).applyQuaternion(this.flight.quat))
     g = Math.max(g, Math.max(0, facing - .55) * 2 * this.sky.uGlare.uVis.value * this.sky.uGlare.uPow.value * .85)
     this.dazzle += (g - this.dazzle) * Math.min(1, dt * 1.8)
     const h = this.ctx.renderer.domElement.clientHeight || 900
@@ -195,7 +195,13 @@ export class SolarScenario implements Scenario {
   labelled(b: BodyView) { return !b.data.parent || b === this.selected || b.local.length() / this.byId[b.data.parent].dist > .03 }
   constellationDirs() { return this.sky.data.labels.map(([name, ra, de]) => ({ name, dir: radec(ra, de).applyQuaternion(this.sky.group.quaternion) })) }
 
-  onXR(on: boolean) { this.ctx.camera.clearViewOffset(); this.hud.root.hidden = on; this.panel.enter(on) }
+  async toggleGyro() {
+    const g = this.ctx.input.gyro; if (g.active) return g.stop(this.flight.quat)
+    const r = await g.start()
+    this.hud.notice({ activo: 'Mueve el teléfono para mirar. La palanca avanza hacia donde miras.', repetir: 'Permiso concedido. Toca otra vez «Usar giroscopio».', rechazado: 'No se autorizó el sensor de movimiento. Puedes permitirlo al recargar la página o en los ajustes del navegador.', 'sin sensor': 'Aquí no se recibe el sensor de movimiento. Abre el enlace en Safari o Chrome, fuera de otras aplicaciones.' }[r])
+  }
+
+  onXR(on: boolean) { this.ctx.input.gyro.stop(this.flight.quat); this.ctx.camera.position.set(0, 0, 0); this.ctx.camera.clearViewOffset(); this.hud.root.hidden = on; this.panel.enter(on) }
   dispose() { this.bodies.forEach(b => { b.dispose(); b.group.removeFromParent() }); this.hud.root.remove(); this.panel.dispose() }
 }
 const tmp = new Vector3(), fwd = new Vector3()

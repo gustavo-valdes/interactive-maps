@@ -78,7 +78,7 @@ export class Flight {
     this.pos.copy(this.frame.pos).add(this.offset)
     // Giro con inercia leve; en VR se aplica de inmediato
     const L = input.look; this.lookVel.lerp(L, xr ? 1 : 1 - Math.exp(-dt * 16)); L.sub(this.lookVel)
-    if (this.lookVel.lengthSq() > 1e-12) this.quat.multiply(new Quaternion().setFromAxisAngle(Y, this.lookVel.y)).multiply(new Quaternion().setFromAxisAngle(X, this.lookVel.x)).multiply(new Quaternion().setFromAxisAngle(Z, this.lookVel.z)).normalize()
+    if (this.lookVel.lengthSq() > 1e-12) this.quat.multiply(input.gyro.head).multiply(new Quaternion().setFromAxisAngle(Y, this.lookVel.y)).multiply(new Quaternion().setFromAxisAngle(X, this.lookVel.x)).multiply(new Quaternion().setFromAxisAngle(Z, this.lookVel.z)).multiply(input.gyro.head.clone().invert()).normalize()
     if (input.move.lengthSq() > .02) this.cancel()
 
     if (this.mode === 'órbita') {

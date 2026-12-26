@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import type { BodyView } from './body'
 import { TOUR, type Layer, type SolarScenario } from './index'
 import { M } from './body'
+import { Gyro } from '../../core/gyro'
 import { dateText, distance, duration, num, rateName, timeText, velocity } from './format'
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e }
@@ -34,7 +35,7 @@ export class Hud {
     ev.append(evBox)
     const help = el('details', 'menu'); help.append(el('summary', '', 'Controles')); const h = el('div', 'pop keys')
     for (const [k, t] of [['Arrastrar', 'mirar alrededor'], ['W A S D', 'avanzar y desplazarse'], ['R F', 'subir y bajar'], ['Q E', 'inclinar la nave'], ['Rueda', 'potencia de los motores'], ['Espacio', 'impulso ×4'], ['0 a 9', 'viajar al Sol o a un planeta'], ['O', 'entrar en órbita'], [', y .', 'ritmo del tiempo'], ['P', 'pausar'], ['H', 'ocultar la interfaz']]) { const r = el('div'); r.append(el('kbd', '', k), el('span', '', t)); h.append(r) }
-    h.append(el('p', '', 'En el teléfono: un dedo para mirar, dos dedos para ajustar la potencia y la palanca para avanzar. En visor VR: palanca izquierda para volar, derecha para girar y subir, gatillo para elegir.'))
+    h.append(el('p', '', 'En el teléfono: un dedo para mirar o el giroscopio para hacerlo moviendo el equipo, dos dedos para ajustar la potencia y la palanca para avanzar. En visor VR: palanca izquierda para volar, derecha para girar y subir, gatillo para elegir.'))
     const cr = el('p', '', 'Fuentes: ')
     const links = [['Solar System Scope (CC BY 4.0)', 'https://www.solarsystemscope.com/textures/'], ['NASA y USGS Astrogeology', 'https://astrogeology.usgs.gov/search'], ['JPL Solar System Dynamics', 'https://ssd.jpl.nasa.gov/'], ['catálogo HYG (CC BY-SA 4.0)', 'https://codeberg.org/astronexus/hyg'], ['d3-celestial', 'https://github.com/ofrohn/d3-celestial']]
     links.forEach(([t, u], i) => { const a = el('a', '', t); a.href = u; a.target = '_blank'; a.rel = 'noopener'; cr.append(a, i < links.length - 1 ? ', ' : '.') })
@@ -54,13 +55,18 @@ export class Hud {
     const r2 = el('div', 'read'); r2.append(this.speed, this.where); const p = el('label', 'power'); p.append(el('span', '', 'Potencia'), this.power); eng.append(r2, p, this.orbitBtn); foot.append(clock, eng)
 
     this.note.setAttribute('role', 'status')
-    this.root.append(this.labels, top, this.dests, this.card, this.tourBar, this.note, foot, this.stick()); s.ctx.ui.append(this.root)
+    this.root.append(this.labels, top, this.dests, this.card, this.tourBar, this.note, foot, this.stick()); if (Gyro.supported) this.root.append(this.gyro()); s.ctx.ui.append(this.root)
     for (const b of s.bodies) { const t = el('button', 'tag' + (b.data.parent ? ' minor' : ''), b.data.name); t.tabIndex = -1; t.style.setProperty('--c', b.data.color); t.onclick = () => s.select(b); this.tags.set(b, t); this.labels.append(t) }
     for (const c of s.constellationDirs()) { const e = el('i', 'con', c.name); this.stars.push({ e, dir: c.dir }); this.labels.append(e) }
     this.sync()
   }
   private button(t: string, f: () => void) { const b = el('button', '', t); b.type = 'button'; b.onclick = f; return b }
 
+  private gyro() {
+    const g = this.s.ctx.input.gyro, b = this.button('Usar giroscopio', () => this.s.toggleGyro()); b.classList.add('gyro')
+    g.onChange = () => { b.textContent = g.active ? 'Detener giroscopio' : 'Usar giroscopio'; b.classList.toggle('on', g.active) }
+    return b
+  }
   private stick() {
     const base = el('div', 'stick'), knob = el('div'); base.append(knob); let id = -1
     const set = (e: PointerEvent) => { const r = base.getBoundingClientRect(), k = r.width / 2; let x = (e.clientX - r.left) / k - 1, y = (e.clientY - r.top) / k - 1; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l } knob.style.transform = `translate(${x * 34}px,${y * 34}px)`; this.s.ctx.input.setTouchStick(x, y) }
@@ -118,7 +124,7 @@ export class Hud {
     }
     // Centra la vista en el espacio libre entre la lista y la ficha
     const c = s.ctx.camera, dom = s.ctx.renderer.domElement, W = dom.clientWidth, H = dom.clientHeight
-    const want = W > 860 && !this.root.classList.contains('clean') && document.body.classList.contains('volando') ? Math.min(125, W * .1) : 0
+    const want = W > 860 && H > 500 && !this.root.classList.contains('clean') && document.body.classList.contains('volando') ? Math.min(125, W * .1) : 0
     this.shift += (want - this.shift) * .08; c.setViewOffset(W, H, this.shift, 0, W, H)
     this.place()
   }

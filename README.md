@@ -15,7 +15,7 @@ npm run build     # sitio estático en dist/
 
 | Acción | Computador | Teléfono | Visor VR |
 | --- | --- | --- | --- |
-| Mirar | arrastrar | un dedo | mover la cabeza |
+| Mirar | arrastrar | un dedo o el giroscopio | mover la cabeza |
 | Volar | W A S D, R F, Q E | palanca | palanca izquierda |
 | Girar | arrastrar | un dedo | palanca derecha (pasos de 30°) |
 | Potencia | rueda | dos dedos | botón lateral: impulso ×4 |

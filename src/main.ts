@@ -6,6 +6,7 @@ import '@fontsource/barlow-condensed/latin-600.css'
 import './ui/style.css'
 import { Group, PerspectiveCamera, Scene, WebGLRenderer } from 'three'
 import { Input } from './core/input'
+import { Gyro } from './core/gyro'
 import type { Context, Quality, Scenario, ScenarioEntry } from './core/scenario'
 
 /** Catálogo de escenarios. Cada uno se descarga solo cuando se abre. */
@@ -52,6 +53,9 @@ async function boot() {
   start.disabled = tour.disabled = false
   start.onclick = enter
   tour.onclick = () => { enter(); (scenario as { startTour?: () => void }).startTour?.() }
+
+  const giro = $('giro'), motion = scenario as { toggleGyro?: () => void }
+  if (Gyro.supported && motion.toggleGyro) { giro.hidden = false; giro.onclick = () => { enter(); motion.toggleGyro!() } }
 
   const xr = navigator.xr
   if (xr && await xr.isSessionSupported('immersive-vr').catch(() => false)) {

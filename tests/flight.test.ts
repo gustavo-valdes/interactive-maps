@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Vector3 } from 'three'
+import { Quaternion, Vector3 } from 'three'
 import { MakeTime } from 'astronomy-engine'
 vi.stubGlobal('fetch', () => Promise.reject(new Error('sin red')))
 vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -12,7 +12,7 @@ import type { Input } from '../src/core/input'
 const bodies = BODIES.map(d => new BodyView(d, { hdMax: 4096, steps: 8, octaves: 3, mobile: true }, 0))
 const get = (id: string) => bodies.find(b => b.data.id === id)!
 const put = (ms: number) => { const t = MakeTime(new Date(ms)); for (const b of bodies) { localPosition(b.data.id, t, b.local); b.pos.copy(b.local); if (b.data.parent) b.pos.add(get(b.data.parent).pos); orientation(b.data.id, t, b.local, b.quat) } }
-const input = () => ({ look: new Vector3(), move: new Vector3(), throttle: 1, boost: false }) as unknown as Input
+const input = () => ({ gyro: { head: new Quaternion() }, look: new Vector3(), move: new Vector3(), throttle: 1, boost: false }) as unknown as Input
 const NOW = Date.UTC(2026, 11, 26)
 
 describe('vuelo', () => {

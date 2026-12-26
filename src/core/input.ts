@@ -1,4 +1,5 @@
 import { Group, Matrix4, Quaternion, Vector2, Vector3, type PerspectiveCamera, type WebGLRenderer } from 'three'
+import { Gyro } from './gyro'
 
 export interface Ray { origin: Vector3; dir: Vector3 }
 interface Hand { obj: Group; source: XRInputSource | null; was: boolean[] }
@@ -19,6 +20,7 @@ export class Input {
   onXRButton: (hand: 'left' | 'right', button: number) => void = () => {}
   onFrame: (() => void) | null = null
   hands: Hand[] = []
+  gyro = new Gyro()
   private keys = new Set<string>()
   private snapped = false
   private touchMove = new Vector2()
@@ -91,6 +93,7 @@ export class Input {
     this.look.x += k('ArrowUp', 'ArrowDown') * dt * .7
     this.boost = this.keys.has('Space') || this.keys.has('ShiftLeft')
     if (this.renderer.xr.isPresenting) this.updateXR()
+    else { this.gyro.update(dt); this.camera.quaternion.copy(this.gyro.head); this.move.applyQuaternion(this.gyro.head) }   // se avanza hacia donde se mira
     if (this.move.lengthSq() > 1) this.move.normalize()
   }
 
