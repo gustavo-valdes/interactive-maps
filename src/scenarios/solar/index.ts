@@ -10,6 +10,7 @@ import { RATES } from './format'
 import { Hud } from './hud'
 import { RingField } from './ringfield'
 import { radec, Sky } from './sky'
+import { Landing } from './surface'
 import { XRPanel } from './xrpanel'
 
 const MIN = Date.UTC(1700, 0, 1), MAX = Date.UTC(2300, 0, 1)
@@ -20,6 +21,7 @@ export class SolarScenario implements Scenario {
   ctx!: Context
   bodies: BodyView[] = []; byId: Record<string, BodyView> = {}
   sun!: BodyView; sky!: Sky; flight!: Flight; hud!: Hud; panel!: XRPanel; ringField!: RingField
+  landing = new Landing(this)
   time = Date.now(); rateIndex = 1; paused = false; live = true
   selected: BodyView | null = null
   layers: Record<Layer, boolean> = { labels: true, orbits: true, belt: true, constellations: false, ambient: false }
@@ -41,7 +43,7 @@ export class SolarScenario implements Scenario {
     this.ringField = new RingField(this.byId.saturn); ctx.scene.add(this.ringField.mesh)
 
     this.flight = new Flight(this.bodies, this.sun, this.byId.earth)
-    this.flight.onArrive = b => { this.select(b); if (this.tour) this.tour.wait = 17 }
+    this.flight.onArrive = b => { this.select(b); this.landing.arrived(b); if (this.tour) this.tour.wait = 17 }
     // Punto de partida: amanecer sobre la Tierra
     const e = this.byId.earth, s = this.sun.pos.clone().sub(e.pos).normalize(), north = new Vector3(0, 1, 0).applyQuaternion(e.quat), side = new Vector3().crossVectors(north, s).normalize()
     this.flight.place(e, s.clone().multiplyScalar(.30).addScaledVector(side, -.93).addScaledVector(north, .22).normalize().multiplyScalar(e.data.R * 2.75))
@@ -58,22 +60,27 @@ export class SolarScenario implements Scenario {
     inp.onHover = n => { ctx.renderer.domElement.style.cursor = n && this.pick(this.screenRay(n), .012) ? 'pointer' : '' }
     inp.onKey = c => this.key(c)
     inp.onXRSelect = r => { if (!this.panel.press(r)) { const b = this.pick(r, .045); if (b) { this.select(b); this.panel.show(true) } } }
-    inp.onXRButton = (h, i) => { if (h === 'left' || i === 5) this.panel.show(!this.panel.mesh.visible); else if (i === 4 && this.selected) this.travel(this.selected) }
+    inp.onXRButton = (h, i) => { if (h === 'left' || i === 5) this.panel.show(!this.panel.mesh.visible); else if (i === 4) { if (this.landing.landed) this.landing.jump(); else if (this.selected) this.travel(this.selected) } }
     progress(1, 'Listo')
   }
 
   // --- acciones de la interfaz -------------------------------------------------
   select(b: BodyView | null) { this.selected = b; this.hud?.showBody(b); this.panel?.draw() }
-  travel(b: BodyView) { this.ctx.input.gyro.settle(this.flight.quat); this.select(b); b.stream(true); this.flight.travel(b); this.hud?.sync() }
-  orbit() { this.ctx.input.gyro.settle(this.flight.quat); if (this.flight.mode === 'órbita') this.flight.cancel(); else this.flight.orbit(); this.hud.sync() }
+  travel(b: BodyView) {
+    if (this.landing.phase !== 'no') return this.landing.leave(() => this.travel(b))
+    this.ctx.input.gyro.settle(this.flight.quat); this.select(b); b.stream(true); this.flight.travel(b); this.hud?.sync()
+  }
+  land(b: BodyView) { this.tour = null; this.ctx.input.gyro.settle(this.flight.quat); this.select(b); b.stream(true); this.landing.land(b); this.hud.sync() }
+  orbit() {
+    if (this.landing.phase !== 'no') return this.landing.leave(() => this.orbit())
+    this.ctx.input.gyro.settle(this.flight.quat); if (this.flight.mode === 'órbita') this.flight.cancel(); else this.flight.orbit(); this.hud.sync()
+  }
   setRate(i: number) { this.rateIndex = Math.max(-RATES.length, Math.min(RATES.length, i || (this.rateIndex > 0 ? -1 : 1))); this.live = false; this.paused = false; this.hud.sync() }
   togglePause() { this.paused = !this.paused; this.live = false; this.hud.sync() }
   setTime(ms: number) { this.time = Math.min(MAX, Math.max(MIN, ms)); this.live = false; this.hud.sync() }
   now() { this.time = Date.now(); this.live = true; this.rateIndex = 1; this.paused = false; this.hud.sync() }
   setLayer(l: Layer, on: boolean) {
     this.layers[l] = on
-    if (l === 'belt') this.sky.belt.visible = on
-    if (l === 'constellations') this.sky.constellations.visible = on
     if (l === 'ambient') this.bodies.forEach(b => b.setAmbient(on))
   }
   startTour() { this.tour = { i: 0, wait: Infinity }; this.travel(this.byId[TOUR[0]]) }
@@ -81,7 +88,7 @@ export class SolarScenario implements Scenario {
   endTour() { this.tour = null; this.hud.sync() }
   /** Lleva la fecha al próximo eclipse y ubica la nave donde se aprecia la sombra. */
   eclipse(kind: 'solar' | 'lunar') {
-    this.tour = null; this.ctx.input.gyro.settle(this.flight.quat)
+    this.tour = null; this.landing.reset(); this.ctx.input.gyro.settle(this.flight.quat)
     const from = new Date(this.time + 864e5), e = kind === 'solar' ? SearchGlobalSolarEclipse(from) : SearchLunarEclipse(from)
     let k = e.kind as string, peak = e.peak
     for (let i = 0; i < 12 && (k === 'penumbral' || k === 'partial'); i++) { const n = kind === 'solar' ? NextGlobalSolarEclipse(peak) : NextLunarEclipse(peak); k = n.kind as string; peak = n.peak }
@@ -95,7 +102,8 @@ export class SolarScenario implements Scenario {
   }
   private key(c: string) {
     if (c === 'KeyP') this.togglePause(); else if (c === 'Period') this.setRate(this.rateIndex + 1); else if (c === 'Comma') this.setRate(this.rateIndex - 1)
-    else if (c === 'KeyO') this.orbit(); else if (c === 'KeyG' && this.selected) this.travel(this.selected); else if (c === 'KeyH') this.hud.toggleUi()
+    else if (c === 'KeyO') this.orbit(); else if (c === 'KeyG' && this.selected) this.travel(this.selected); else if (c === 'KeyH') this.hud.toggleUi(); else if (c === 'Space') this.landing.jump()
+    else if (c === 'KeyL') { if (this.landing.active) this.landing.leave(); else if (this.selected) this.land(this.selected) }
     else if (/^Digit[0-9]$/.test(c)) { const id = ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune', 'pluto'][+c.slice(5)]; this.tour = null; this.travel(this.byId[id]) }
   }
 
@@ -125,7 +133,7 @@ export class SolarScenario implements Scenario {
     for (const o of this.orbits) {
       const b = o.b, parent = b.data.parent ? this.byId[b.data.parent] : this.sun, T = period(b.data.id)
       const near = b.data.parent ? parent.dist < b.local.length() * 14 : true
-      o.line.visible = this.layers.orbits && near && !Number.isNaN(o.built)
+      o.line.visible = this.layers.orbits && !this.landing.low && near && !Number.isNaN(o.built)
       if (this.layers.orbits && near && budget && !(Math.abs(this.days - o.built) < (b.data.parent ? T * 12 : 9000))) {
         const p = o.line.geometry.attributes.position as BufferAttribute, n = p.count
         // Se recorre un periodo centrado en la fecha actual
@@ -143,11 +151,12 @@ export class SolarScenario implements Scenario {
     dt = Math.min(dt, .1); this.clock += dt
     const before = this.time
     if (this.live) this.time = Date.now(); else this.time = Math.min(MAX, Math.max(MIN, this.time + this.rate * dt * 1000))
-    this.ephemeris()
+    this.landing.clock(dt); this.ephemeris()
     const xr = this.ctx.renderer.xr.isPresenting, inp = this.ctx.input
     inp.update(dt)
     if (this.tour && inp.move.lengthSq() > .02) this.endTour()
-    this.flight.update(dt, (this.time - before) / 1000, inp, xr, this.byId.saturn.dist < 2e5 ? this.ringField.height() : Infinity)
+    if (this.landing.phase !== 'no') this.landing.update(dt, xr)
+    if (!this.landing.active) this.flight.update(dt, (this.time - before) / 1000, inp, xr, this.byId.saturn.dist < 2e5 ? this.ringField.height() : Infinity)
     if (this.tour && (this.tour.wait -= dt) <= 0) this.nextStop()
     this.place()
     this.ctx.rig.quaternion.copy(this.flight.quat); this.ctx.rig.updateMatrixWorld(true)
@@ -166,7 +175,7 @@ export class SolarScenario implements Scenario {
     this.dazzle += (g - this.dazzle) * Math.min(1, dt * 1.8)
     const h = this.ctx.renderer.domElement.clientHeight || 900
     this.sky.update(this.flight.pos, this.days, xr ? Math.max(.8, (this.ctx.renderer.xr.getBaseLayer() as XRWebGLLayer | null)?.framebufferHeight ?? 1700) / 1100 : this.ctx.renderer.getPixelRatio() * Math.max(.8, Math.min(1.5, h / 950)), this.clock, this.sun, this.dazzle)
-    this.updateOrbits()
+    this.updateOrbits(); this.sky.belt.visible = this.layers.belt && !this.landing.low; this.sky.constellations.visible = this.layers.constellations && !(this.landing.low && this.landing.site?.air && this.landing.elevation > -.1)
     if (xr) this.panel.update(dt); else this.hud.update()
   }
   private neighbours(b: BodyView) {
@@ -192,16 +201,16 @@ export class SolarScenario implements Scenario {
     return best
   }
   /** Las lunas se rotulan solo cuando se distinguen de su planeta. */
-  labelled(b: BodyView) { return !b.data.parent || b === this.selected || b.local.length() / this.byId[b.data.parent].dist > .03 }
+  labelled(b: BodyView) { return this.landing.labels(b) && (!b.data.parent || b === this.selected || b.local.length() / this.byId[b.data.parent].dist > .03) }
   constellationDirs() { return this.sky.data.labels.map(([name, ra, de]) => ({ name, dir: radec(ra, de).applyQuaternion(this.sky.group.quaternion) })) }
 
   async toggleGyro() {
-    const g = this.ctx.input.gyro; if (g.active) return g.stop(this.flight.quat)
+    const g = this.ctx.input.gyro; if (g.active) { g.stop(this.flight.quat); return this.landing.absorb() }
     const r = await g.start()
     this.hud.notice({ activo: 'Mueve el teléfono para mirar. La palanca avanza hacia donde miras.', repetir: 'Permiso concedido. Toca otra vez «Usar giroscopio».', rechazado: 'No se autorizó el sensor de movimiento. Puedes permitirlo al recargar la página o en los ajustes del navegador.', 'sin sensor': 'Aquí no se recibe el sensor de movimiento. Abre el enlace en Safari o Chrome, fuera de otras aplicaciones.' }[r])
   }
 
-  onXR(on: boolean) { this.ctx.input.gyro.stop(this.flight.quat); this.ctx.camera.position.set(0, 0, 0); this.ctx.camera.clearViewOffset(); this.hud.root.hidden = on; this.panel.enter(on) }
+  onXR(on: boolean) { this.ctx.input.gyro.stop(this.flight.quat); this.landing.absorb(); this.ctx.camera.position.set(0, 0, 0); this.ctx.camera.clearViewOffset(); this.hud.root.hidden = on; this.panel.enter(on) }
   dispose() { this.bodies.forEach(b => { b.dispose(); b.group.removeFromParent() }); this.hud.root.remove(); this.panel.dispose() }
 }
 const tmp = new Vector3(), fwd = new Vector3()

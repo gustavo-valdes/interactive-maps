@@ -10,7 +10,7 @@ export class Input {
   move = new Vector3()
   /** Giro pendiente (radianes): x cabeceo, y guiñada, z alabeo. */
   look = new Vector3()
-  boost = false
+  boost = false; run = false
   throttle = 0.5
   /** Pulsación breve en pantalla, en coordenadas normalizadas. */
   onTap: (ndc: Vector2) => void = () => {}
@@ -92,6 +92,7 @@ export class Input {
     this.look.y += k('ArrowLeft', 'ArrowRight') * dt * .9
     this.look.x += k('ArrowUp', 'ArrowDown') * dt * .7
     this.boost = this.keys.has('Space') || this.keys.has('ShiftLeft')
+    this.run = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
     if (this.renderer.xr.isPresenting) this.updateXR()
     else { this.gyro.update(dt); this.camera.quaternion.copy(this.gyro.head); this.move.applyQuaternion(this.gyro.head) }   // se avanza hacia donde se mira
     if (this.move.lengthSq() > 1) this.move.normalize()
@@ -109,7 +110,7 @@ export class Input {
         if (Math.abs(x) > .7 && !this.snapped) { this.look.y -= Math.sign(x) * Math.PI / 6; this.snapped = true }
         if (Math.abs(x) < .3) this.snapped = false
       }
-      if (g.buttons[1]?.pressed) this.boost = true
+      if (g.buttons[1]?.pressed) this.boost = this.run = true
       g.buttons.forEach((b, i) => {
         if (b.pressed && !h.was[i] && i > 2) this.onXRButton(h.source!.handedness as 'left' | 'right', i)
         h.was[i] = b.pressed

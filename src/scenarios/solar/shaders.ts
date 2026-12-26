@@ -341,7 +341,7 @@ export const sunFrag = /* glsl */ `
 precision highp float;
 #include <logdepthbuf_pars_fragment>
 varying vec3 vP;
-uniform vec3 uCam; uniform sampler2D tMap; uniform float uTime;
+uniform vec3 uCam, uTint; uniform sampler2D tMap; uniform float uTime;
 ${TONE}${NOISE}
 void main(){
   #include <logdepthbuf_fragment>
@@ -357,7 +357,7 @@ void main(){
   // Oscurecimiento del limbo en R, G, B (ley cuadrática)
   float k = 1.0-mu; vec3 limb = 1.0-vec3(.42,.58,.74)*k-vec3(.18,.18,.14)*k*k;
   vec3 c = vec3(1.0,.86,.66)*limb*(.60+.62*m+.75*g)*(1.0-.82*spot);
-  gl_FragColor = vec4(tone(c*c*.72), 1.0);
+  gl_FragColor = vec4(tone(c*c*.72*uTint), 1.0);
 }`
 
 /** Resplandor del Sol: función de dispersión de punto en tamaño angular constante + corona cercana. */
@@ -373,7 +373,7 @@ void main(){
 }`
 export const glareFrag = /* glsl */ `
 precision highp float;
-varying vec2 vQ; uniform float uSize, uAng, uVis, uPow, uTime;
+varying vec2 vQ; uniform float uSize, uAng, uVis, uPow, uTime; uniform vec3 uTint;
 ${NOISE}
 void main(){
   float r = length(vQ); if(r>1.0) discard;
@@ -386,7 +386,7 @@ void main(){
   float rays = pow(abs(cos(an*3.0+.35)), 90.0)*.05*exp(-x*7.0)+pow(abs(cos(an*3.0+.35)), 700.0)*.18*exp(-x*4.5);
   float streams = big*smoothstep(uAng*.995, uAng*1.03, th)*exp(-x/(uAng*.55+1e-4))*(.32+.5*noised(vec3(cos(an)*2.6,sin(an)*2.6,uTime*.02+x/uAng*.35)).x);
   float I = (core*(1.0-big)+halo*mix(.55,.16,big)+rays*(1.0-big)+streams)*edge*uPow;
-  vec3 c = mix(vec3(1.0,.90,.76), vec3(1.0,.97,.92), exp(-x*30.0))*I*uVis;
+  vec3 c = mix(vec3(1.0,.90,.76), vec3(1.0,.97,.92), exp(-x*30.0))*I*uVis*uTint;
   gl_FragColor = vec4(1.0-exp(-c*1.5), 1.0);
 }`
 

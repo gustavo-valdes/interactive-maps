@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three'
 import type { BodyView } from './body'
 import { TOUR, type Layer, type SolarScenario } from './index'
 import { M } from './body'
+import { SITES, type Moment } from './surface'
 import { Gyro } from '../../core/gyro'
 import { dateText, distance, duration, num, rateName, timeText, velocity } from './format'
 
@@ -19,7 +20,7 @@ export class Hud {
   private tags = new Map<BodyView, HTMLButtonElement>(); private stars: { e: HTMLElement; dir: Vector3 }[] = []
   private date = el('strong'); private rate = el('span'); private speed = el('strong'); private where = el('span')
   private pause = this.button('Pausar', () => this.s.togglePause()); private orbitBtn = this.button('Orbitar', () => this.s.orbit())
-  private power = el('input'); private tourBar = el('div', 'tour'); private note = el('p', 'note'); private noteT = 0; private tick = -1e9
+  private power = el('input'); private powerBox!: HTMLElement; private jump = this.button('Saltar', () => this.s.landing.jump()); private tourBar = el('div', 'tour'); private note = el('p', 'note'); private noteT = 0; private tick = -1e9
 
   constructor(private s: SolarScenario) {
     const top = el('header'), menu = el('details', 'menu')
@@ -34,10 +35,11 @@ export class Hud {
     for (const [t, f] of [['Próximo eclipse de Sol', () => s.eclipse('solar')], ['Próximo eclipse de Luna', () => s.eclipse('lunar')], ['Volver a la fecha actual', () => s.now()]] as [string, () => void][]) evBox.append(this.button(t, () => { ev.open = false; f() }))
     ev.append(evBox)
     const help = el('details', 'menu'); help.append(el('summary', '', 'Controles')); const h = el('div', 'pop keys')
-    for (const [k, t] of [['Arrastrar', 'mirar alrededor'], ['W A S D', 'avanzar y desplazarse'], ['R F', 'subir y bajar'], ['Q E', 'inclinar la nave'], ['Rueda', 'potencia de los motores'], ['Espacio', 'impulso ×4'], ['0 a 9', 'viajar al Sol o a un planeta'], ['O', 'entrar en órbita'], [', y .', 'ritmo del tiempo'], ['P', 'pausar'], ['H', 'ocultar la interfaz']]) { const r = el('div'); r.append(el('kbd', '', k), el('span', '', t)); h.append(r) }
+    for (const [k, t] of [['Arrastrar', 'mirar alrededor'], ['W A S D', 'avanzar y desplazarse'], ['R F', 'subir y bajar'], ['Q E', 'inclinar la nave'], ['Rueda', 'potencia de los motores'], ['Espacio', 'impulso ×4'], ['0 a 9', 'viajar al Sol o a un planeta'], ['O', 'entrar en órbita'], [', y .', 'ritmo del tiempo'], ['P', 'pausar'], ['L', 'aterrizar o despegar'], ['H', 'ocultar la interfaz']]) { const r = el('div'); r.append(el('kbd', '', k), el('span', '', t)); h.append(r) }
+    h.append(el('p', '', 'En tierra: W A S D para caminar, Mayús para correr y Espacio para saltar.'))
     h.append(el('p', '', 'En el teléfono: un dedo para mirar o el giroscopio para hacerlo moviendo el equipo, dos dedos para ajustar la potencia y la palanca para avanzar. En visor VR: palanca izquierda para volar, derecha para girar y subir, gatillo para elegir.'))
     const cr = el('p', '', 'Fuentes: ')
-    const links = [['Solar System Scope (CC BY 4.0)', 'https://www.solarsystemscope.com/textures/'], ['NASA y USGS Astrogeology', 'https://astrogeology.usgs.gov/search'], ['JPL Solar System Dynamics', 'https://ssd.jpl.nasa.gov/'], ['catálogo HYG (CC BY-SA 4.0)', 'https://codeberg.org/astronexus/hyg'], ['d3-celestial', 'https://github.com/ofrohn/d3-celestial']]
+    const links = [['Solar System Scope (CC BY 4.0)', 'https://www.solarsystemscope.com/textures/'], ['NASA y USGS Astrogeology', 'https://astrogeology.usgs.gov/search'], ['JPL Solar System Dynamics', 'https://ssd.jpl.nasa.gov/'], ['catálogo HYG (CC BY-SA 4.0)', 'https://codeberg.org/astronexus/hyg'], ['d3-celestial', 'https://github.com/ofrohn/d3-celestial'], ['terreno lunar: NASA/GSFC/Arizona State University', 'https://www.lroc.asu.edu/'], ['Atacama: contiene datos Copernicus Sentinel modificados 2026', 'https://dataspace.copernicus.eu/']]
     links.forEach(([t, u], i) => { const a = el('a', '', t); a.href = u; a.target = '_blank'; a.rel = 'noopener'; cr.append(a, i < links.length - 1 ? ', ' : '.') })
     h.append(cr); help.append(h)
     const list = this.button('Destinos', () => { this.dests.classList.toggle('open'); this.card.classList.remove('open') }); list.classList.add('only-small')
@@ -52,10 +54,10 @@ export class Hud {
     const pick = el('input'); pick.type = 'date'; pick.id = 'fecha'; pick.min = '1700-01-01'; pick.max = '2299-12-31'; pick.ariaLabel = 'Ir a una fecha'; pick.onchange = () => { if (pick.value) s.setTime(Date.parse(pick.value + 'T12:00:00Z')) }
     ctl.append(slower, this.pause, faster, pick); const read = el('div', 'read'); read.append(this.date, this.rate); clock.append(ctl, read)
     this.power.type = 'range'; this.power.id = 'potencia'; this.power.min = '0'; this.power.max = '1'; this.power.step = '.01'; this.power.ariaLabel = 'Potencia de los motores'; this.power.oninput = () => s.ctx.input.setThrottle(+this.power.value)
-    const r2 = el('div', 'read'); r2.append(this.speed, this.where); const p = el('label', 'power'); p.append(el('span', '', 'Potencia'), this.power); eng.append(r2, p, this.orbitBtn); foot.append(clock, eng)
+    const r2 = el('div', 'read'); r2.append(this.speed, this.where); const p = el('label', 'power'); p.append(el('span', '', 'Potencia'), this.power); this.powerBox = p; eng.append(r2, p, this.orbitBtn); foot.append(clock, eng)
 
     this.note.setAttribute('role', 'status')
-    this.root.append(this.labels, top, this.dests, this.card, this.tourBar, this.note, foot, this.stick()); if (Gyro.supported) this.root.append(this.gyro()); s.ctx.ui.append(this.root)
+    this.root.append(this.labels, top, this.dests, this.card, this.tourBar, this.note, foot, this.stick()); this.jump.classList.add('jump'); this.jump.hidden = true; this.root.append(this.jump); if (Gyro.supported) this.root.append(this.gyro()); s.ctx.ui.append(this.root)
     for (const b of s.bodies) { const t = el('button', 'tag' + (b.data.parent ? ' minor' : ''), b.data.name); t.tabIndex = -1; t.style.setProperty('--c', b.data.color); t.onclick = () => s.select(b); this.tags.set(b, t); this.labels.append(t) }
     for (const c of s.constellationDirs()) { const e = el('i', 'con', c.name); this.stars.push({ e, dir: c.dir }); this.labels.append(e) }
     this.sync()
@@ -85,9 +87,11 @@ export class Hud {
       if (x.data.id === root && moons.length) { const g = el('div', 'moons'); g.append(...moons.map(m => this.dest(m, b))); this.dests.append(g) }
     }
     if (!b) return
+    if (s.landing.active && b === s.landing.body) return this.showSite(b)
     const d = b.data, head = el('div', 'head'), h = el('h2', '', d.name), kind = d.parent ? `Luna de ${art(s.byId[d.parent].data.name)}` : d.kind[0].toUpperCase() + d.kind.slice(1)
     head.append(h, el('p', 'kind', kind)); head.onclick = () => this.card.classList.toggle('open')
-    const go = this.button(`Viajar ${to(d.name)}`, () => { s.tour = null; s.travel(b); this.card.classList.remove('open') }); go.className = 'go'
+    const go = this.button('Viajar', () => { s.tour = null; s.travel(b); this.card.classList.remove('open') }); go.className = 'go'; go.append(el('span', 'larga', `\u00a0${to(d.name)}`))
+    const acts = el('div', 'acts'), site = SITES[d.id]; acts.append(go); if (site) { const l = this.button(site.clouds ? 'Descender' : 'Aterrizar', () => { s.land(b); this.card.classList.remove('open') }); l.classList.add('land'); l.append(el('span', 'larga', `: ${site.short}`)); acts.append(l) }
     const dl = el('dl'), row = (k: string, v: string | (() => string)) => { const r = el('div'), dd = el('dd'); r.append(el('dt', '', k), dd); dl.append(r); if (typeof v === 'string') dd.textContent = v; else { dd.textContent = v(); this.live.push([dd, v]) } }
     row('Distancia a la nave', () => distance(Math.max(0, b.dist - d.R)))
     if (d.id !== 'sun') {
@@ -97,14 +101,28 @@ export class Hud {
     const g = d.gm / d.R ** 2 * 1000; row('Gravedad', `${num(g, g < .1 ? 4 : 2)} m/s²` + (g > .1 && d.id !== 'earth' ? `: 70 kg se sentirían como ${num(70 * g / 9.8, g < 1 ? 1 : 0)}` : ''))
     if (d.day) row('Día', d.day); if (d.year) row(d.parent ? 'Órbita' : 'Año', d.year); if (d.temp) row('Temperatura', d.temp); if (d.moons) row('Lunas', d.moons)
     const look = el('p', 'look'); look.append(el('b', '', 'Qué observar. '), d.look)
-    const body = el('div', 'body'); body.append(el('p', '', d.text), look, dl); this.card.append(head, go, body)
+    const body = el('div', 'body'); body.append(el('p', '', d.text), look, dl); this.card.append(head, acts, body)
   }
+  /** Ficha del lugar mientras se está en tierra. */
+  private showSite(b: BodyView) {
+    const s = this.s, L = s.landing, i = L.site!, d = b.data, head = el('div', 'head'), kind = el('p', 'kind'); this.live.push([kind, () => L.landed ? `${i.clouds ? 'Atmósfera' : 'Superficie'} de ${art(d.name)}` : L.status])
+    kind.textContent = this.live[0][1](); head.append(el('h2', '', i.name), kind); head.onclick = () => this.card.classList.toggle('open')
+    const acts = el('div', 'acts'), go = this.button(L.landed || L.phase === 'ascenso' ? 'Despegar' : 'Cancelar', () => L.leave()); go.className = 'go'; acts.append(go)
+    const day = el('div', 'day'); for (const m of ['amanecer', 'mediodía', 'atardecer', 'noche'] as Moment[]) day.append(this.button(cap(m), () => { L.moment(m); this.card.classList.remove('open') }))
+    const dl = el('dl'), row = (k: string, v: string | (() => string)) => { const r = el('div'), dd = el('dd', '', typeof v === 'string' ? v : v()); r.append(el('dt', '', k), dd); dl.append(r); if (typeof v !== 'string') this.live.push([dd, v]) }
+    const g = d.gm / d.R ** 2 * 1000, deg = (x: number, a: string, c: string) => `${num(Math.abs(x), 2)}° ${x < 0 ? c : a}`
+    row('Altura del Sol', () => { const e = L.elevation * 57.2958; return e < -.3 ? `${num(-e)}° bajo el horizonte` : `${num(e)}° sobre el horizonte` })
+    row('Gravedad', `${num(g / 9.81, 2)} veces la terrestre`); row('Temperatura', i.temp); row('Presión', i.press); row('Coordenadas', i.lon ? `${deg(i.lat, 'norte', 'sur')}, ${deg(i.lon > 180 ? i.lon - 360 : i.lon, 'este', 'oeste')}` : `Latitud ${deg(i.lat, 'norte', 'sur')}`)
+    const look = el('p', 'look'); look.append(el('b', '', 'Qué observar. '), i.look); const body = el('div', 'body'); body.append(day, el('p', '', i.text), look, dl, el('p', 'real', i.real)); this.card.append(head, acts, body)
+  }
+  arrive() { this.notice(matchMedia('(pointer: coarse)').matches ? 'Camina con la palanca y arrastra para mirar.' : 'Camina con W A S D, corre con Mayús y salta con Espacio.') }
   private dest(x: BodyView, sel: BodyView | null) { const e = this.button(x.data.name, () => { this.s.tour = null; this.s.travel(x); this.dests.classList.remove('open') }); e.style.setProperty('--c', x.data.color); if (x === sel) e.setAttribute('aria-current', 'true'); return e }
 
   notice(t: string) { this.note.textContent = t; this.noteT = performance.now() + 14000 }
   toggleUi() { this.root.classList.toggle('clean'); if (this.root.classList.contains('clean')) this.notice('Interfaz oculta. Presiona H para mostrarla.') }
   sync() {
     const s = this.s; this.pause.textContent = s.paused ? 'Continuar' : 'Pausar'; this.orbitBtn.textContent = s.flight.mode === 'órbita' ? 'Salir de la órbita' : 'Orbitar'; this.orbitBtn.classList.toggle('on', s.flight.mode === 'órbita')
+    const on = s.landing.active; this.orbitBtn.hidden = this.powerBox.hidden = on; this.jump.hidden = !s.landing.landed; this.root.classList.toggle('tierra', on)
     this.tourBar.replaceChildren(); if (s.tour) this.tourBar.append(el('span', '', `Recorrido: ${s.tour.i + 1} de ${TOUR.length}`), this.button('Siguiente', () => s.nextStop()), this.button('Terminar', () => s.endTour()))
   }
 
@@ -118,7 +136,8 @@ export class Hud {
       this.date.textContent = `${dateText(s.time)}, ${timeText(s.time)}`
       this.rate.textContent = s.paused ? 'En pausa' : s.live ? 'Fecha y hora actuales' : cap(rateName(s.rateIndex))
       this.speed.textContent = f.mode === 'viaje' ? `${velocity(f.speed)} hacia ${f.target!.data.name}` : velocity(f.speed)
-      const n = f.nearest(); this.where.textContent = f.mode === 'órbita' ? `Órbita ${f.frame.data.name === 'Sol' ? 'al Sol' : 'a ' + art(f.frame.data.name)}: ${duration(f.orbitPeriod())} por vuelta` + (s.rate === 1 ? '. Acelera el tiempo con +' : '') : f.speed > 299792 ? 'Más rápido que la luz: licencia de navegación' : n.dist < n.body.data.R * 4 ? `${distance(n.dist)} sobre ${art(n.body.data.name)}` : `A ${distance(n.dist)} ${n.body.data.name === 'Sol' ? 'del Sol' : 'de ' + art(n.body.data.name)}`
+      const L = s.landing; if (L.active) { this.speed.textContent = L.landed ? 'A pie' : L.status; this.where.textContent = L.landed ? `Salto de ${num(3.645 / (L.body!.data.gm / L.body!.data.R ** 2 * 1000), 1)} m de altura` : L.phase === 'espera' ? L.body!.data.name : `${distance(Math.max(0, L.alt / 1000))} de altura` }
+      else { const n = f.nearest(); this.where.textContent = f.mode === 'órbita' ? `Órbita ${f.frame.data.name === 'Sol' ? 'al Sol' : 'a ' + art(f.frame.data.name)}: ${duration(f.orbitPeriod())} por vuelta` + (s.rate === 1 ? '. Acelera el tiempo con +' : '') : f.speed > 299792 ? 'Más rápido que la luz: licencia de navegación' : n.dist < n.body.data.R * 4 ? `${distance(n.dist)} sobre ${art(n.body.data.name)}` : `A ${distance(n.dist)} ${n.body.data.name === 'Sol' ? 'del Sol' : 'de ' + art(n.body.data.name)}` }
       if (document.activeElement !== this.power) this.power.value = String(s.ctx.input.throttle)
       for (const [e, v] of this.live) e.textContent = v()
     }

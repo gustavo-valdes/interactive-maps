@@ -17,7 +17,7 @@ export class BodyView {
   pos = new Vector3(); quat = new Quaternion(); local = new Vector3()
   rel = new Vector3()          // respecto de la nave, km
   dist = 1; angular = 0        // distancia al centro (km) y radio angular (rad)
-  rings?: Mesh
+  rings?: Mesh; private hull: Mesh[] = []
   private mats: ShaderMaterial[] = []
   private u: Record<string, { value: any }>
   private slots: { u: string; file: string; kind: 'color' | 'data' | 'gray'; hd: boolean; now?: Texture; level: 0 | 1 | 2; busy: boolean }[] = []
@@ -48,13 +48,13 @@ export class BodyView {
 
     const surface = new Mesh(SPHERE, this.mat({ vertexShader: bodyVert, fragmentShader: d.id === 'sun' ? sunFrag : surfaceFrag, defines: def }))
     const scale = new Vector3(d.R, d.R * (1 - d.f), d.R).multiplyScalar(M)
-    surface.scale.copy(scale); this.group.add(surface)
+    surface.scale.copy(scale); this.group.add(surface); this.hull.push(surface)
     if (A) {
       const shell = new Mesh(SPHERE, this.mat({
         vertexShader: bodyVert, fragmentShader: shellFrag, defines: { SHELL: (1 + A.top / d.R * 1.03 + 1e-4).toFixed(6), STEPS: q.steps },
         side: BackSide, transparent: true, depthWrite: false, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor,
       }))
-      shell.scale.copy(scale); shell.renderOrder = 2; this.group.add(shell)
+      shell.scale.copy(scale); shell.renderOrder = 2; this.group.add(shell); this.hull.push(shell)
     }
     if (d.rings) {
       const r = d.rings; u.uRing.value.set(r.inner / d.R, r.outer / d.R); u.uGain.value = r.gain
@@ -114,6 +114,10 @@ export class BodyView {
     }
     if (d.id === 'earth') u.uCloudRot.value = -simDays * .06 % (2 * Math.PI)
   }
+  /** Oculta el globo cuando lo reemplaza el terreno detallado; los anillos se conservan. */
+  showGlobe(on: boolean) { for (const m of this.hull) m.visible = on }
+  /** Color con que el aire del lugar deja pasar la luz (solo se usa para el Sol visto desde tierra). */
+  get tint() { return this.u.uTint.value as Vector3 }
   setAmbient(on: boolean) { this.u.uAmb.value = on ? .035 : this.data.id === 'earth' ? .004 : .0012 }
   dispose() { this.mats.forEach(m => m.dispose()); this.slots.forEach(s => s.now?.dispose()); this.rings?.geometry.dispose() }
 }

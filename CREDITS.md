@@ -6,6 +6,13 @@
 | Mapas de Ío, Europa, Ganimedes, Calisto, Encélado, Tetis, Dione, Rea, Titán, Jápeto, Tritón, Plutón, Caronte, Ceres y Fobos | [USGS Astrogeology](https://astrogeology.usgs.gov/search), a partir de misiones de la NASA y la ESA. Los mosaicos monocromáticos fueron coloreados | Dominio público, según la política del USGS; revisar cada producto |
 | Relieve de Mercurio | MESSENGER, USGS Astrogeology | Dominio público |
 | Relieve de la Luna y Marte | LOLA y MOLA, [NASA PDS Geosciences Node](https://pds-geosciences.wustl.edu/) | Dominio público |
+| Terreno de Murray Buttes | [Mosaicos del cráter Gale, USGS Astrogeology](https://astrogeology.usgs.gov/search): elevación de 1 m y ortofoto de 25 cm (HiRISE); MOLA de 463 m para el entorno | Dominio público, según la política del USGS; revisar cada producto |
+| Posición del Curiosity | [NASA/JPL, misión MSL](https://mars.nasa.gov/msl/) | Datos públicos |
+| Terreno del Apolo 11 | [NAC DTM APOLLO11](https://wms.lroc.asu.edu/lroc/view_rdr/NAC_DTM_APOLLO11), NASA/GSFC/Arizona State University; LOLA de 118 m para el entorno | Datos públicos de la NASA; condiciones de uso [POR VERIFICAR] |
+| Etapa de descenso del módulo lunar | [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources), «Apollo Lunar Module». Simplificada | Sin restricción de derechos, según la guía de uso de la NASA [POR VERIFICAR] |
+| Terreno de Apollodorus | MESSENGER, USGS Astrogeology: elevación de 665 m y mosaico MDIS de 166 m. Forma del cráter regularizada | Dominio público |
+| Imagen de Atacama | Contiene datos Copernicus Sentinel modificados 2026 (Sentinel-2 L2A, teselas 19KEQ, 19KFQ, 19KER y 19KFR) | [Condiciones de Copernicus](https://sentinels.copernicus.eu/documents/247904/690755/Sentinel_Data_Legal_Notice) |
+| Relieve de Atacama | [Terrain Tiles en AWS](https://registry.opendata.aws/terrain-tiles/), derivado de SRTM y otras fuentes | Atribución según cada fuente [POR VERIFICAR] |
 | Vía Láctea | [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851), NASA/Goddard Space Flight Center Scientific Visualization Studio | Dominio público |
 | Estrellas (`stars.txt`, `sky.json`) | [HYG Database](https://www.astronexus.com/hyg), David Nash. Selección hasta magnitud 7,3 | CC BY-SA 4.0 |
 | Constelaciones | [d3-celestial](https://github.com/ofrohn/d3-celestial), © 2015 Olaf Frohn | BSD de 3 cláusulas |

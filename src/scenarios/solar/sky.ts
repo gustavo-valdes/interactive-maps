@@ -33,7 +33,9 @@ export class Sky {
   private uStar = { uPx: { value: 1 }, uGain: { value: 1 } }
   private uSky = { tMap: { value: BLACK as any }, uGain: { value: .3 } }
   private uBelt = { uDays: { value: 0 }, uPx: { value: 1 }, uGain: { value: 1 }, uShip: { value: new Vector3() } }
-  uGlare = { uSize: { value: .62 }, uAng: { value: .0047 }, uVis: { value: 1 }, uPow: { value: 1 }, uTime: { value: 0 } }
+  uGlare = { uSize: { value: .62 }, uAng: { value: .0047 }, uVis: { value: 1 }, uPow: { value: 1 }, uTime: { value: 0 }, uTint: { value: new Vector3(1, 1, 1) } }
+  /** En tierra: astro que se pisa y fracción visible del Sol sobre el relieve. */
+  ground: BodyView | null = null; groundVis = 1; day = 0
 
   constructor(private bodies: BodyView[]) {
     const n = bodies.length, g = new BufferGeometry()
@@ -85,7 +87,7 @@ export class Sky {
   update(ship: Vector3, days: number, px: number, time: number, sun: BodyView, glareLight: number) {
     this.uStar.uPx.value = px; this.uBelt.uPx.value = px; this.uBelt.uDays.value = days
     this.uBelt.uShip.value.copy(ship).divideScalar(AU)
-    this.uStar.uGain.value = 1 - .55 * glareLight; this.uSky.uGain.value = .34 * (1 - .8 * glareLight); this.uBelt.uGain.value = 1 - .6 * glareLight
+    const night = (1 - this.day) ** 2; this.uStar.uGain.value = (1 - .55 * glareLight) * night; this.uSky.uGain.value = .34 * (1 - .8 * glareLight) * night; this.uBelt.uGain.value = 1 - .6 * glareLight
     const P = this.far.geometry.attributes.position as BufferAttribute, G = this.far.geometry.attributes.mag as BufferAttribute
     this.bodies.forEach((b, i) => {
       if (b === sun) { G.setX(i, 99); return }
@@ -100,11 +102,12 @@ export class Sky {
     // Fracción visible del Sol desde la nave
     const as = sun.data.R / sun.dist; let vis = 1
     for (const b of this.bodies) {
-      if (b === sun || b.dist > sun.dist || b.angular < as * .05) continue
+      if (b === sun || b === this.ground || b.dist > sun.dist || b.angular < as * .05) continue
       const sep = v.copy(b.rel).divideScalar(b.dist).angleTo(w.copy(sun.rel).divideScalar(sun.dist)), ab = Math.asin(Math.min(1, b.data.R / b.dist))
       const t = clamp01((sep - Math.abs(ab - as)) / (2 * Math.min(as, ab) + 1e-9)); vis *= 1 - (1 - t * t * (3 - 2 * t)) * Math.min(1, (ab / as) ** 2)
     }
     const u = this.uGlare
+    if (this.ground) vis *= this.groundVis
     u.uVis.value += (vis - u.uVis.value) * .35; u.uAng.value = Math.asin(Math.min(.999, as)); u.uTime.value = time
     u.uPow.value = Math.min(1.25, .30 + .62 * Math.pow(AU / sun.dist, .28))
     this.glare.position.copy(sun.rel).normalize().multiplyScalar(1e4); this.glare.visible = u.uVis.value > .002

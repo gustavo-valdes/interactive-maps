@@ -1,13 +1,13 @@
 # Sistema solar a escala
 
-Aplicación web de realidad virtual para volar por el sistema solar sin cortes entre un astro y otro. Funciona en computador, teléfono y visores compatibles con WebXR. Es el primer escenario de un proyecto pensado para incorporar otros.
+Aplicación web de realidad virtual para volar por el sistema solar y aterrizar en sus planetas, sin cortes entre un astro y otro. Funciona en computador, teléfono y visores compatibles con WebXR. Es el primer escenario de un proyecto pensado para incorporar otros.
 
 ## Uso
 
 ```bash
 npm install
 npm run dev       # desarrollo, en http://localhost:5173
-npm test          # pruebas de efemérides y de vuelo
+npm test          # pruebas de efemérides, vuelo, giroscopio y superficie
 npm run build     # sitio estático en dist/
 ```
 
@@ -21,6 +21,8 @@ npm run build     # sitio estático en dist/
 | Potencia | rueda | dos dedos | botón lateral: impulso ×4 |
 | Elegir un astro | clic | toque | apuntar y gatillo |
 | Viajar | lista, teclas 0 a 9 o G | lista | panel o botón A |
+| Aterrizar o despegar | ficha del astro o tecla L | ficha del astro | panel |
+| Caminar, correr, saltar | W A S D, Mayús, Espacio | palanca, botón «Saltar» | palanca izquierda, botón lateral, botón A |
 | Panel | H lo oculta | | botones X, Y o B |
 
 ## Qué se simula
@@ -31,6 +33,28 @@ npm run build     # sitio estático en dist/
 - **Luz.** Dispersión de Rayleigh y Mie en las atmósferas, eclipses con umbra y penumbra, sombras entre planetas, anillos y lunas.
 - **Entorno.** 21.182 estrellas y 14.485 asteroides catalogados, con sus órbitas propias.
 - **Órbita de la nave.** Circular y kepleriana, según la masa del astro.
+
+## Lugares de aterrizaje
+
+Se camina dentro de un círculo de 150 m de radio. En los cuatro planetas sin suelo, sobre una plataforma imaginaria de 8 m de radio.
+
+| Astro | Lugar | Datos reales | Generado o interpretado |
+| --- | --- | --- | --- |
+| Mercurio | Borde del cráter Apollodorus | posición, tamaño y profundidad del cráter; imagen de 166 m | paredes, cráteres menores, rocas |
+| Venus | Descenso de la Venera 13 | coordenadas, temperatura y presión | todo el terreno; sonda simplificada |
+| Tierra | Valle de la Luna, Atacama | relieve de unos 30 m, imagen Sentinel-2 de 10 m | cárcavas, detalle fino, rocas |
+| Luna | Base Tranquilidad, Apolo 11 | relieve de 2 m, etapa de descenso según el modelo de la NASA | cráteres de pocos metros, rocas |
+| Marte | Murray Buttes, cráter Gale | relieve de 1 m, ortofoto de 25 cm | rocas, color, estratos finos |
+| Júpiter | Gran Mancha Roja | latitud; longitud según el mapa usado | nubes y plataforma |
+| Saturno | Callejón de las tormentas, 36° sur | latitud, anillos y lunas | nubes y plataforma |
+| Urano | Casquete polar norte, 62° | latitud y recorrido del Sol | nubes y plataforma |
+| Neptuno | Latitud de la Gran Mancha Oscura de 1989 | latitud | nubes y plataforma |
+
+- El Sol, las lunas, la Tierra y los anillos aparecen en el cielo en su posición calculada. La prueba `surface.test.ts` reproduce la altura del Sol durante el descenso del Apolo 11.
+- El color del cielo se obtiene integrando la dispersión de la luz en la atmósfera de cada lugar. En Venus se usa un cielo cubierto con colores fijos.
+- Las nubes de los planetas gaseosos se calculan con volumen sobre un panorama que se actualiza por franjas.
+- La exposición se adapta a la luz disponible; de noche todo se ve más claro de lo que sería a simple vista.
+- El salto usa la gravedad de cada astro y la misma velocidad inicial en todos (2,7 m/s).
 
 ### Error respecto de JPL Horizons
 
@@ -52,7 +76,7 @@ Máximo observado en cuatro fechas (1900, 2000, 2026 y 2050), según `npm test`:
 - Los coeficientes atmosféricos distintos de los terrestres son valores plausibles, no mediciones.
 - Los perfiles de viento de los planetas gaseosos son aproximados y las manchas solares son generadas.
 - Las nubes terrestres provienen de una imagen fija; no representan el clima de la fecha.
-- El relieve se representa mediante iluminación. No es posible aterrizar.
+- Desde el espacio, el relieve se representa mediante iluminación. Solo hay terreno tridimensional en los lugares de aterrizaje.
 - Al acercarse, el detalle más fino que el mapa es generado. Deimos y las lunas de Urano no tienen mapa integrado.
 - Los asteroides se muestran con brillo aumentado; a simple vista casi ninguno sería visible.
 
@@ -61,8 +85,9 @@ Máximo observado en cuatro fechas (1900, 2000, 2026 y 2050), según `npm test`:
 ```
 src/core/             entrada (teclado, táctil, VR) y contrato de escenarios
 src/scenarios/solar/  efemérides, vuelo, materiales, cielo, anillos, interfaz
-tools/                generación de texturas, catálogos y elementos orbitales
-tests/                comparación con JPL Horizons y pruebas de vuelo
+src/scenarios/solar/surface/  aterrizaje: sitios, terreno, cielo, nubes y objetos
+tools/                generación de texturas, terrenos, catálogos y elementos orbitales
+tests/                comparación con JPL Horizons y pruebas de vuelo, giroscopio y superficie
 ```
 
 Para agregar un escenario, implemente la interfaz `Scenario` (`src/core/scenario.ts`) y regístrelo en `SCENARIOS` (`src/main.ts`).

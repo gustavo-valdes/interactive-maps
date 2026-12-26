@@ -8,6 +8,13 @@ export function deviceQuaternion(alpha: number, beta: number, gamma: number, scr
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1), q = new Quaternion()
 const BACK = new Quaternion().setFromAxisAngle(X, -Math.PI / 2)      // de z hacia arriba (sensor) a y hacia arriba (escena)
 
+/** Rumbo (radianes, alrededor de la vertical) hacia el que apunta el equipo. */
+export function heading(d: Quaternion) {
+  const f = new Vector3(0, 0, -1).applyQuaternion(d)
+  if (Math.abs(f.y) > .9) f.set(0, 1, 0).applyQuaternion(d).multiplyScalar(-Math.sign(f.y) || 1)   // casi vertical: cuenta el borde superior
+  return Math.atan2(-f.x, -f.z)
+}
+
 export type GyroResult = 'activo' | 'repetir' | 'rechazado' | 'sin sensor'
 interface Permissions { state(n: string): unknown; request(n: string[]): Promise<unknown> }
 type Asks = { requestPermission?: () => Promise<string> }
@@ -20,6 +27,8 @@ export class Gyro {
   readonly head = new Quaternion()
   active = false
   onChange: () => void = () => {}
+  /** En tierra firme la vista conserva la vertical real: solo se descuenta el rumbo inicial. */
+  private level = false; private ease = 1
   private dev = new Quaternion(); private ref = new Quaternion(); private seen = false
   private host: Permissions | null = null; private allowed = true
 
@@ -49,7 +58,7 @@ export class Gyro {
     const end = performance.now() + 1500
     while (!this.seen && performance.now() < end) await new Promise(r => setTimeout(r, 50))
     if (!this.seen) { removeEventListener('deviceorientation', this.read); return 'sin sensor' }
-    this.ref.copy(this.dev); this.head.identity(); this.active = true; this.onChange()
+    this.zero(); this.head.identity(); this.active = true; this.onChange()
     return 'activo'
   }
   /** Se detiene sin que la vista salte: `ship` absorbe el giro acumulado. */
@@ -62,7 +71,13 @@ export class Gyro {
     if (!this.active) return
     ship.multiply(this.head).normalize(); this.ref.multiply(this.head).normalize(); this.head.identity()
   }
-  update(dt: number) { if (this.active) this.head.slerp(q.copy(this.ref).invert().multiply(this.dev), 1 - Math.exp(-dt * 28)) }
+  setLevel(on: boolean, ship: Quaternion) { if (on === this.level) return; this.settle(ship); this.level = on; if (this.active) this.zero() }
+  private zero() { if (this.level) { this.ref.setFromAxisAngle(Y, heading(this.dev)); this.ease = 0 } else this.ref.copy(this.dev) }
+  update(dt: number) {
+    if (!this.active) return
+    this.ease = Math.min(1, this.ease + dt / 1.5)
+    this.head.slerp(q.copy(this.ref).invert().multiply(this.dev), 1 - Math.exp(-dt * (2 + 26 * this.ease)))
+  }
 
   private read = (e: DeviceOrientationEvent) => {
     if (e.alpha === null || e.beta === null || e.gamma === null) return

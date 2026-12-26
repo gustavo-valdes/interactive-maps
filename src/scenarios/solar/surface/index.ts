@@ -1,0 +1,270 @@
+import { Group, Matrix3, Matrix4, Quaternion, Vector2, Vector3, type IUniform, type Mesh } from 'three'
+import type { SolarScenario } from '../index'
+import type { BodyView } from '../body'
+import { localPosition, orientation, timeOf } from '../ephemeris'
+import { BLACK } from '../textures'
+import { dateText } from '../format'
+import { cloudSea, cloudTexture, Lightning } from './clouds'
+import { Panorama } from './panorama'
+import { apollo, DECK, platform, venera } from './props'
+import { SITES, type Site } from './sites'
+import { skyDome } from './skydome'
+import { E0, SkyLight } from './skylight'
+import { lights, Terrain } from './terrain'
+
+export { SITES } from './sites'
+export const EYE = 1.7, RADIUS = 150                                          // m
+/** Días terrestres entre dos mediodías. */
+const DAY: Record<string, number> = { mercury: 176, venus: 116.8, earth: 1, moon: 29.53, mars: 1.0275, jupiter: .4136, saturn: .4441, uranus: .7183, neptune: .6713 }
+export type Moment = 'amanecer' | 'mediodía' | 'atardecer' | 'noche'
+export type Phase = 'no' | 'viaje' | 'espera' | 'descenso' | 'suelo' | 'ascenso'
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x)), smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t) }
+const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0)
+
+/** Punto de la superficie del elipsoide (km) y giro del marco local: x este, y arriba, z sur. */
+export function siteFrame(lat: number, lon: number, R: number, f: number) {
+  const φ = lat * Math.PI / 180, λ = lon * Math.PI / 180, b = R * (1 - f), up = new Vector3(Math.cos(φ) * Math.cos(λ), Math.sin(φ), -Math.cos(φ) * Math.sin(λ))
+  const pos = new Vector3(up.x * R * R, up.y * b * b, up.z * R * R).divideScalar(Math.sqrt(R * R * (up.x ** 2 + up.z ** 2) + b * b * up.y ** 2))
+  const east = new Vector3(-Math.sin(λ), 0, -Math.cos(λ)), south = new Vector3().crossVectors(east, up)
+  return { pos, quat: new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(east, up, south)) }
+}
+/** Elevación del Sol (radianes) sobre el lugar en una fecha. */
+export function sunElevation(id: string, parent: string | undefined, up: Vector3, ms: number) {
+  const t = timeOf(ms), l = localPosition(id, t, new Vector3()), q = orientation(id, t, l, new Quaternion()), p = l.clone(); if (parent) p.add(localPosition(parent, t, new Vector3()))
+  return Math.asin(-up.clone().applyQuaternion(q).dot(p.normalize()))
+}
+/** Próxima fecha en que el Sol cruza la elevación pedida subiendo (+1) o bajando (−1); si no la cruza, el extremo del día. */
+export function findSun(f: (ms: number) => number, from: number, day: number, target: number, way: 1 | -1 | 0) {
+  const n = 160, step = day * 1.04 * 864e5 / n; let a = f(from), best = from, top = a * (way || Math.sign(target))
+  for (let i = 1; i <= n; i++) {
+    const t = from + i * step, b = f(t), s = b * (way || Math.sign(target)); if (way === 0 ? s > top : false) { top = s; best = t }
+    if (way && (a - target) * way < 0 && (b - target) * way >= 0) { let lo = t - step, hi = t; for (let k = 0; k < 22; k++) { const m = (lo + hi) / 2; if ((f(m) - target) * way < 0) lo = m; else hi = m } return { ms: hi, found: true } }
+    a = b
+  }
+  return { ms: best, found: way === 0 }
+}
+
+/** Entorno de un sitio: relieve o nubes, cielo, luces y objetos. */
+class World {
+  root = new Group(); u: Record<string, IUniform>; light: SkyLight; terrain?: Terrain; dome?: Mesh; sea?: Mesh; pan?: Panorama; storm?: Lightning; lamps: ReturnType<typeof lights>
+  ready = false; progress = 0; failed = false; blocks: { x: number; z: number; r: number }[] = []
+  constructor(public site: Site, public b: BodyView, private mobile: boolean) {
+    const a = site.air, k = (i: number) => a ? a.br[i] + (a.ab?.[i] ?? 0) + a.be[i] : 0
+    this.light = new SkyLight(a, b.data.R)
+    this.u = {
+      uSite: { value: new Matrix3() }, uEye: { value: new Vector3() }, uFade: { value: 0 }, uEdge: { value: 1 }, uNearer: { value: 1 }, uE: { value: site.ev }, uT: { value: 0 }, uDome: { value: 0 },
+      uSunL: { value: new Vector3(0, 1, 0) }, uSunC: { value: new Vector3() }, uAmbC: { value: new Vector3() }, uG: { value: new Vector3(...(a?.g ?? [0, 0, 0])) }, uFog: { value: new Vector3(k(0), k(1), k(2)) },
+      tSkyR: { value: this.light.lutR }, tSkyM: { value: this.light.lutM }, tCloud: { value: BLACK }, uCirrus: { value: site.clouds?.cirrus ?? 0 }, uCirrusC: { value: new Vector3(...(site.clouds?.cirrusColor ?? [1, 1, 1])) },
+    }
+    this.lamps = lights(mobile); this.root.add(this.lamps.sun, this.lamps.sun.target); this.root.visible = false
+  }
+  readonly fog0 = new Vector3()
+  async load(s: SolarScenario) {
+    const { site, b, u } = this, id = b.data.id; this.fog0.copy(u.uFog.value)
+    if (site.clouds) {
+      const t = await cloudTexture(); u.tCloud.value = t; this.progress = .6
+      this.sea = cloudSea(u, site.clouds, b.data.R, this.mobile); this.pan = await Panorama.create(u, this.mobile); this.root.add(this.sea, platform(u), this.pan.mesh); if (site.clouds.storm) this.storm = new Lightning()
+    } else {
+      const clear: [number, number, number][] = [[site.start[0], site.start[1], 1.6]]; if (site.prop) { const r = site.prop === 'apolo' ? 6 : 1.9; clear.push([0, 0, r]); this.blocks.push({ x: 0, z: 0, r: site.prop === 'apolo' ? 3 : 1.35 }) }
+      this.terrain = new Terrain(site.ground!, b.data.R, u, !!site.air, this.mobile); this.root.add(this.terrain.group)
+      await this.terrain.load(id, clear, f => { this.progress = f * .9 }); this.blocks.push(...this.terrain.rocks.filter(r => r.r > .3))
+      if (site.prop) { const o = site.prop === 'apolo' ? await apollo(u) : venera(u); o.position.y = this.height(0, 0) + (site.prop === 'apolo' ? -.06 : -.05); o.rotation.y = site.prop === 'apolo' ? .3 : .6; this.root.add(o) }
+    }
+    if (site.air) { this.dome = skyDome(u, !!site.clouds, !!site.air.cover); this.root.add(this.dome) }
+    s.ctx.renderer.shadowMap.enabled = true; this.progress = .95; this.root.visible = true
+    await s.ctx.renderer.compileAsync(this.root, s.ctx.camera, s.ctx.scene).catch(() => {})
+    this.root.visible = false; this.progress = 1; this.ready = true
+  }
+  height(x: number, z: number) { return this.terrain?.height(x, z) ?? 0 }
+  dispose() { this.root.removeFromParent(); this.lamps.sky.removeFromParent(); this.lamps.sun.dispose(); this.terrain?.dispose(); this.pan?.dispose(); this.light.dispose(); this.root.traverse(o => { const m = o as Mesh; if (m.geometry) { m.geometry.dispose(); (m.material as { dispose(): void }).dispose() } }); if (this.u.tCloud.value !== BLACK) this.u.tCloud.value.dispose() }
+}
+
+/** Aterrizaje, exploración a pie y despegue, sin pantallas intermedias. */
+export class Landing {
+  phase: Phase = 'no'; body: BodyView | null = null; site: Site | null = null
+  /** Altura sobre el punto de aterrizaje, m. */
+  alt = Infinity; elevation = 0
+  yaw = 0; pitch = 0; eye = new Vector3()
+  private w: World | null = null; private frame = siteFrame(0, 0, 1, 0); private Sq = new Quaternion()
+  private t = 0; private p0 = new Vector3(); private q0 = new Quaternion(); private vy = 0; private air = false; private warned = false
+  private sweep: { a: number; b: number; t: number } | null = null; private then: (() => void) | null = null; private ground = 0; private seen = 1; private base = 0; private tick = 0; private note = ''
+  constructor(private s: SolarScenario) {}
+
+  get active() { return this.phase !== 'no' && this.phase !== 'viaje' }
+  get landed() { return this.phase === 'suelo' }
+  /** Cerca del suelo se ocultan las guías pensadas para el espacio. */
+  get low() { return this.active && this.alt < 2e5 }
+  get status() { const k = (this.w?.progress ?? 0) * (this.w?.pan && !this.w.pan.done ? .9 : 1); return this.phase === 'espera' ? this.w?.failed ? 'Descenso cancelado' : `Preparando el descenso: ${Math.round(k * 100)} %` : this.phase === 'descenso' ? 'Descendiendo' : this.phase === 'ascenso' ? 'Despegando' : 'A pie' }
+  /** Con cielo diurno solo se rotulan los astros que podrían verse. */
+  labels(b: BodyView) { return !this.low || !this.site?.air ? true : !this.site.air.cover && (this.elevation < -.08 || b === this.s.sun || b.angular > .001) }
+
+  // --- acciones ------------------------------------------------------------------
+  land(b: BodyView) {
+    if (!SITES[b.data.id] || this.body === b && this.phase !== 'no' && this.phase !== 'ascenso') return
+    if (this.active) return this.leave(() => this.land(b))
+    this.prepare(b); const f = this.s.flight
+    if (f.frame === b && b.dist < b.data.R * 9 && f.mode !== 'viaje') return this.begin()
+    this.phase = 'viaje'; f.travel(b); this.s.hud.sync()
+  }
+  arrived(b: BodyView) { if (this.phase === 'viaje' && b === this.body) this.begin() }
+  private prepare(b: BodyView) {
+    this.w?.dispose(); this.body = b; const site = this.site = SITES[b.data.id], w = this.w = new World(site, b, this.s.ctx.quality.mobile)
+    this.frame = siteFrame(site.lat, site.lon, b.data.R, b.data.f); this.s.ctx.scene.add(w.root, w.lamps.sky); w.lamps.sky.visible = false
+    w.load(this.s).catch(e => { console.error(e); w.failed = true; if (this.w === w) { this.s.hud.notice('No se pudo cargar el terreno. Revisa la conexión e inténtalo otra vez.'); this.reset() } })
+  }
+  private begin() {
+    const s = this.s, b = this.body!, inp = s.ctx.input; this.phase = 'espera'; this.t = 0; this.warned = false; s.tour = null; s.flight.cancel(); s.flight.speed = 0
+    inp.gyro.setLevel(true, s.flight.quat); s.flight.setFrame(b)
+    const e = this.elev(s.time) * 57.3, lo = this.site!.air?.cover ? 25 : 14
+    if (e < lo || e > 72) { const g = this.find(this.site!.morning, 1); this.go(g.ms); this.note = `Adelanté la fecha al ${dateText(g.ms)} para llegar con luz de día.` } else this.note = ''
+    s.hud.sync(); s.hud.showBody(b); s.panel.draw()
+  }
+  private elev = (ms: number) => { const d = this.body!.data; return sunElevation(d.id, d.parent, Y.clone().applyQuaternion(this.frame.quat), ms) }
+  private find(deg: number, way: 1 | -1 | 0) { return findSun(this.elev, this.s.time + 1000, DAY[this.body!.data.id], deg / 57.2958, way) }
+  private go(ms: number) { this.s.live = false; if (this.s.rateIndex !== 1) this.s.setRate(1); this.sweep = { a: this.s.time, b: ms, t: 0 } }
+  /** Avanza la fecha hasta el próximo amanecer, mediodía, atardecer o noche del lugar. */
+  moment(m: Moment) {
+    if (!this.active) return
+    const e = m === 'amanecer' ? this.find(3, 1) : m === 'atardecer' ? this.find(this.site!.air ? 2.2 : 4, -1) : this.find(m === 'noche' ? -90 : 90, 0), up = this.elev(e.ms) * 57.3
+    this.go(e.ms); if (!e.found || m === 'noche' && up > -1) this.s.hud.notice('En esta época y latitud el Sol no se pone: avancé hasta el punto más cercano de su recorrido.')
+    this.s.hud.sync()
+  }
+  jump() { if (this.landed && !this.air) { this.vy = 2.7; this.air = true } }
+  leave(then: (() => void) | null = null) {
+    if (this.phase === 'viaje') { this.reset(); then?.(); return }
+    if (!this.active) { then?.(); return }
+    this.then = then; if (this.phase === 'ascenso') return
+    if (this.phase === 'espera') { this.reset(); this.then = null; then?.(); return }
+    if (this.phase === 'descenso') {
+      if (this.t < 7.5) { this.reset(); this.then = null; then?.(); return }                                 // todavía en altura: basta con interrumpir
+      const v = this.view(this.s.flight.quat); this.yaw = v.yaw; this.pitch = v.pitch
+    }
+    this.base = Math.max(0, this.alt / 1000); this.phase = 'ascenso'; this.t = 0; this.sweep = null; this.s.hud.sync(); this.s.hud.showBody(this.body); this.s.panel.draw()
+  }
+  /** Termina de inmediato; la nave queda donde esté. */
+  reset() {
+    const s = this.s, b = this.body; if (this.phase === 'no') return
+    s.ctx.input.gyro.setLevel(false, s.flight.quat); this.phase = 'no'; this.alt = Infinity; this.body = this.site = null; this.sweep = null; this.w?.dispose(); this.w = null
+    b?.showGlobe(true); s.sky.ground = null; s.sky.day = 0; s.sky.uGlare.uTint.value.set(1, 1, 1); s.sun.tint.set(1, 1, 1); s.ctx.renderer.shadowMap.enabled = false
+    s.hud.sync(); s.hud.showBody(s.selected); s.panel.draw()
+  }
+
+  // --- simulación ------------------------------------------------------------------
+  /** Antes de calcular las efemérides: desplaza la fecha con suavidad hacia la hora pedida. */
+  clock(dt: number) {
+    const w = this.sweep; if (!w) return
+    w.t = Math.min(1, w.t + dt / (calm.matches ? .01 : 3)); this.s.time = w.a + (w.b - w.a) * smooth(0, 1, w.t); if (w.t === 1) this.sweep = null
+  }
+  update(dt: number, xr: boolean) {
+    const s = this.s, f = s.flight, b = this.body!, inp = s.ctx.input, w = this.w!
+    if (this.phase === 'viaje') { if (f.mode !== 'viaje' || f.target !== b) this.reset(); return }
+    this.Sq.copy(b.quat).multiply(this.frame.quat); this.t += dt
+    if (this.phase === 'espera') {
+      this.turn(inp.look, f.quat); f.pos.copy(b.pos).add(f.offset); this.alt = (f.offset.length() - b.data.R) * 1000
+      if (!w.ready || this.sweep) return
+      const turn = this.site!.heading * Math.PI / 180, S = this.site!.clouds ? [Math.sin(turn) * (DECK - 1.1), -Math.cos(turn) * (DECK - 1.1)] : this.site!.start
+      this.eye.set(S[0], w.height(S[0], S[1]) + EYE, S[1])
+      if (w.pan && !w.pan.done) { this.at.copy(this.local(this.eye)); this.environment(dt); w.pan.step(s.ctx.renderer, dt, true, 0); return }
+      this.ground = this.eye.y - EYE; w.root.visible = w.lamps.sky.visible = true; s.sky.ground = b; this.t = 0; this.phase = 'descenso'
+      const inv = b.quat.clone().invert(); this.p0.copy(f.offset).applyQuaternion(inv); this.q0.copy(inv).multiply(f.quat)
+      if (xr) this.p0.copy(this.local(this.eye)).addScaledVector(this.up, Math.min(40, b.data.R * .02))       // en VR se aparece sobre el lugar, sin giros
+      this.yaw = -this.site!.heading * Math.PI / 180; this.pitch = 0; if (this.note) s.hud.notice(this.note); s.hud.sync()
+    }
+    if (this.phase === 'descenso') this.descend(dt, xr); else if (this.phase === 'ascenso') this.ascend(xr); else this.walk(dt, xr)
+    if (this.phase === 'no') return
+    f.pos.copy(b.pos).add(f.offset); f.speed = 0; this.environment(dt)
+  }
+  private get up() { return Y.clone().applyQuaternion(this.frame.quat) }
+  private local(eye: Vector3) { return eye.clone().divideScalar(1000).applyQuaternion(this.frame.quat).add(this.frame.pos) }           // marco del sitio (m) → marco del astro (km)
+  private place(local: Vector3) { this.s.flight.offset.copy(local).applyQuaternion(this.body!.quat) }
+  private face(yaw: number, pitch: number, out: Quaternion) { return out.setFromAxisAngle(Y, yaw).multiply(tq.setFromAxisAngle(X, pitch)) }
+  private view(q: Quaternion) { const d = new Vector3(0, 0, -1).applyQuaternion(this.Sq.clone().invert().multiply(q)); return { yaw: Math.atan2(-d.x, -d.z), pitch: Math.asin(Math.min(1, Math.max(-1, d.y))) } }
+  private turn(look: Vector3, q: Quaternion) { q.multiply(tq.setFromAxisAngle(Y, look.y)).multiply(tq.setFromAxisAngle(X, look.x)).normalize(); look.set(0, 0, 0) }
+
+  private descend(dt: number, xr: boolean) {
+    const T = xr ? 11 : 16, k = Math.min(1, this.t / T), f = this.s.flight, b = this.body!, L = this.local(this.eye), a0 = Math.max(.05, this.p0.length() - L.length()), e = smooth(xr ? 0 : .13, 1, k), z = .012
+    const a = k >= 1 ? 0 : (a0 + z) * Math.pow(z / (a0 + z), e) - z * e, target = L.clone().addScaledVector(this.up, a), r = target.length(), turn = xr ? 1 : smooth(0, .46, k)
+    const d0 = this.p0.clone().normalize(), ang = d0.angleTo(target.divideScalar(r)), axis = new Vector3().crossVectors(d0, target); if (axis.lengthSq() < 1e-12) axis.set(0, 1, 0)
+    const p = d0.applyAxisAngle(axis.normalize(), ang * turn).multiplyScalar(r); this.place(p)
+    if (xr) { this.face(this.yaw, 0, f.quat).premultiply(this.Sq); this.turnXR() }
+    else {
+      const dir = L.clone().sub(p), head = new Vector3(0, 0, -1).applyAxisAngle(Y, this.yaw).applyQuaternion(this.frame.quat)
+      if (dir.lengthSq() < 1e-8 || turn >= 1) dir.copy(this.up).negate()
+      const q = new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(new Vector3(), dir, head)); q.multiply(tq.setFromAxisAngle(X, Math.PI / 2 * smooth(.50, .93, k)))
+      this.pitch = Math.min(1, Math.max(-1, this.pitch + this.s.ctx.input.look.x)); this.yaw += this.s.ctx.input.look.y; this.s.ctx.input.look.set(0, 0, 0)
+      f.quat.copy(this.q0).slerp(q, smooth(0, .40, k)).premultiply(b.quat).multiply(tq.setFromAxisAngle(X, this.pitch * smooth(.6, .95, k)))
+    }
+    void dt; this.alt = a * 1000; this.at.copy(p)
+    if (k >= 1) { this.phase = 'suelo'; this.vy = 0; this.air = false; this.s.hud.sync(); this.s.hud.showBody(b); this.s.panel.draw(); this.s.hud.arrive() }
+  }
+  private at = new Vector3()
+  private turnXR() { const l = this.s.ctx.input.look; this.yaw += l.y; l.set(0, 0, 0) }
+  private ascend(xr: boolean) {
+    const b = this.body!, T = xr ? 9 : 9, k = Math.min(1, this.t / T), base = this.base
+    const top = b.data.R * 1.4, z = Math.max(.012, base), a = z * Math.pow((top + z) / z, k * k * (1.6 - .6 * k)) - z + base * (1 - k), p = this.local(this.eye).addScaledVector(this.up, a); this.place(p); this.alt = a * 1000; this.at.copy(p)
+    const look = this.s.ctx.input.look; this.yaw += look.y; look.set(0, 0, 0)
+    this.face(this.yaw, xr ? 0 : this.pitch + (-Math.PI / 2 * .96 - this.pitch) * smooth(.12, .85, k), this.s.flight.quat).premultiply(this.Sq)
+    if (k >= 1 || this.then && a > b.data.R * .25) {
+      const g = this.then, f = this.s.flight; this.then = null; f.pos.copy(b.pos).add(f.offset); f.cancel()
+      if (xr) f.lookAt(f.offset.clone().negate(), Y.clone().applyQuaternion(b.quat), 1)
+      this.reset(); g?.()
+    }
+  }
+  private walk(dt: number, xr: boolean) {
+    const inp = this.s.ctx.input, w = this.w!, e = this.eye, f = this.s.flight, limit = this.site!.clouds ? DECK - .25 : RADIUS
+    this.yaw += inp.look.y; this.pitch = inp.gyro.active || xr ? this.pitch * Math.exp(-dt * 4) : Math.min(1.5, Math.max(-1.5, this.pitch + inp.look.x)); inp.look.set(0, 0, 0)
+    const m = inp.move, len = Math.min(1, m.length()), v = new Vector2(m.x, m.z)
+    if (len > .02 && v.lengthSq() > 1e-4) {
+      v.normalize().multiplyScalar(len * (inp.run ? 7.5 : 3.4) * dt); const c = Math.cos(this.yaw), s = Math.sin(this.yaw); let x = e.x + v.x * c + v.y * s, z = e.z - v.x * s + v.y * c
+      for (const o of w.blocks) { const dx = x - o.x, dz = z - o.z, r = o.r + .3, q = Math.hypot(dx, dz); if (q < r && q > 1e-4) { x = o.x + dx / q * r; z = o.z + dz / q * r } }
+      const r = Math.hypot(x, z); if (r > limit) { x *= limit / r; z *= limit / r; if (!this.warned && !this.site!.clouds) { this.warned = true; this.s.hud.notice(`Llegaste al borde de la zona explorable: un círculo de ${RADIUS} m de radio.`) } }
+      e.x = x; e.z = z
+    }
+    const h = w.height(e.x, e.z), g = this.body!.data.gm / this.body!.data.R ** 2 * 1000
+    this.ground += (h - this.ground) * (1 - Math.exp(-dt * 14)); if (Math.abs(h - this.ground) > .6) this.ground = h + .6 * Math.sign(this.ground - h)
+    if (this.air) { this.vy -= g * dt; e.y += this.vy * dt; if (e.y <= this.ground + EYE && this.vy < 0) { this.air = false; e.y = this.ground + EYE } } else e.y = this.ground + EYE
+    this.alt = 0; this.at.copy(this.local(e)); this.place(this.at); this.face(this.yaw, xr ? 0 : this.pitch, f.quat).premultiply(this.Sq)
+  }
+  /** El giroscopio traspasó su giro a la nave: se conserva la dirección de la vista. */
+  absorb() { if (this.landed) { const v = this.view(this.s.flight.quat); this.yaw = v.yaw; this.pitch = v.pitch } }
+
+  // --- luz y visibilidad ---------------------------------------------------------------
+  private environment(dt: number) {
+    const s = this.s, b = this.body!, w = this.w!, u = w.u, site = this.site!, inv = this.Sq.clone().invert(), h = this.alt, xz = this.phase === 'suelo' ? this.eye : this.at.clone().sub(this.frame.pos).applyQuaternion(this.frame.quat.clone().invert()).multiplyScalar(1000)
+    w.root.quaternion.copy(this.Sq); w.root.position.copy(xz).negate().applyQuaternion(this.Sq); u.uEye.value.copy(xz); u.uSite.value.setFromMatrix4(tm.makeRotationFromQuaternion(this.Sq)); w.dome?.position.copy(xz)
+    const cover = !!site.air?.cover, gas = !!site.clouds, globe = h > (cover ? 20e3 : 2200)
+    b.showGlobe(globe); u.uNearer.value = globe ? .5 : 1; u.uEdge.value = globe ? .3 : 1
+    u.uFade.value = 1 - (cover ? smooth(5e3, 12e3, h) : gas ? smooth(4e4, 14e4, h) : smooth(35e3, 95e3, h)); u.uDome.value = 1 - (cover ? smooth(2e4, 5e4, h) : gas ? smooth(6e3, 3e4, h) : smooth(3e3, 14e3, h))
+    const H = site.air?.Hr ?? 8, q = h / 1000 / H; u.uFog.value.copy(w.fog0).multiplyScalar(q > 1e-3 ? (1 - Math.exp(-q)) / q : 1); u.uT.value += dt
+    const sun = u.uSunL.value.copy(s.sun.pos).sub(b.pos).normalize().applyQuaternion(inv) as Vector3, L = w.light, sin = sun.y; this.elevation = Math.asin(sin); const fresh = L.update(sin)
+    // Luz de las estrellas, aumentada: permite distinguir el suelo de noche
+    if (fresh && !cover) { const k = site.air ? .02 * (1 - smooth(-.16, .02, sin)) : .02; L.ambient.x += k * .72; L.ambient.y += k * .86; L.ambient.z += k }
+    // Exposición: compensa en parte la falta de luz, como el ojo al adaptarse
+    const lum = (v: Vector3) => v.x * .3 + v.y * .59 + v.z * .11, light = lum(L.sun) * Math.max(.12, sin) * (site.air ? 1 : .15 + .85 * this.seen) + lum(L.ambient) * 1.2 + (site.air ? lum(L.horizon) * 1.6 : 0), ref = E0 * .42, want = cover ? 1 : Math.min(site.air ? 26 : 9, Math.max(.82, (ref / (light + .004)) ** (site.adapt ?? (site.air ? .62 : .74))))
+    this.gain += (want - this.gain) * (this.fresh ? 1 : 1 - Math.exp(-dt * 1.6)); this.fresh = false; u.uE.value = site.ev * this.gain
+    u.uSunC.value.copy(L.sun); u.uAmbC.value.copy(L.ambient)
+    const { sun: lamp, sky } = w.lamps; lamp.color.setRGB(L.sun.x, L.sun.y, L.sun.z); lamp.castShadow = (cover || sin > .015) && h < 3000; w.terrain?.updateShade(cover ? Y : sun)
+    // La sombra se ancla a la grilla de su mapa para que no vibre al caminar
+    if (cover) sun.set(.34, .9, -.27).normalize()                                   // bajo nubes continuas la luz llega de lo alto, sin dirección clara
+    const c = lamp.shadow.camera, px = (c.right - c.left) / lamp.shadow.mapSize.x, r = tv.crossVectors(sun, Math.abs(sun.y) > .9 ? X : Y).normalize(), t = tv2.crossVectors(r, sun), f = this.forward(), o = tv3.copy(xz).addScaledVector(f, (c.right) * .55); o.y = xz.y
+    o.addScaledVector(r, Math.round(o.dot(r) / px) * px - o.dot(r)).addScaledVector(t, Math.round(o.dot(t) / px) * px - o.dot(t)); lamp.target.position.copy(o); lamp.position.copy(o).addScaledVector(sun, 130)
+    const k = site.air ? .22 : .18, G = Math.max(0, sin) * k; sky.position.copy(Y).applyQuaternion(this.Sq); sky.color.setRGB(L.ambient.x, L.ambient.y, L.ambient.z)
+    const a = site.ground?.rocks.color ?? site.clouds!.mid; sky.groundColor.setRGB((L.sun.x * G + L.ambient.x * .3) * a[0] * 5, (L.sun.y * G + L.ambient.y * .3) * a[1] * 5, (L.sun.z * G + L.ambient.z * .3) * a[2] * 5)
+    // Sol visible sobre el horizonte del lugar
+    if (this.tick++ % 6 === 0) this.seen = cover ? 0 : this.sunSeen(sun, xz)
+    s.sky.groundVis = 1 + (this.seen - 1) * (cover ? u.uDome.value : smooth(2e4, 1e3, h) || 0); if (h > 2e4 && !cover) s.sky.groundVis = 1
+    s.sky.day = site.air ? u.uDome.value * smooth(.02, .12, Math.max(lum(L.horizon), lum(L.ambient) * .32) * u.uE.value) : .62 * smooth(-.02, .06, sin) * (1 - smooth(2e4, 2e5, h))
+    const T = L.sun, n = u.uDome.value as number, g = (v: number) => 1 + (Math.sqrt(Math.max(.0, v / E0)) - 1) * n; if (site.air && !cover) { s.sky.uGlare.uTint.value.set(g(T.x), g(T.y), g(T.z)); s.sun.tint.set(g(T.x), g(T.y), g(T.z)) }
+    if (w.pan?.done) { const k = 1 - smooth(200, 2600, h); w.pan.step(s.ctx.renderer, dt, false, k); w.sea!.visible = k < 1 }
+    w.pan?.mesh.position.copy(xz); if (w.storm && h < 5e4) w.storm.update(dt, u)
+  }
+  private gain = 1; private fresh = true
+  private forward() { const d = new Vector3(0, 0, -1).applyQuaternion(this.s.ctx.input.gyro.head).applyQuaternion(this.s.flight.quat).applyQuaternion(this.Sq.clone().invert()); d.y = 0; return d.normalize() }
+  private sunSeen(d: Vector3, p: Vector3) {
+    const hz = Math.hypot(d.x, d.z), tan = d.y / (hz || 1e-6); if (!this.w!.terrain) return smooth(-.012, .02, d.y) * (this.w!.pan?.clear ?? 1)
+    if (d.y < -.06) return 0; let v = 1
+    for (let t = 15; t < 9e4 && v > 0; t *= 1.22) v = Math.min(v, .5 + (p.y + t * tan - this.w!.height(p.x + d.x / hz * t, p.z + d.z / hz * t)) / (t * .02))
+    return clamp01(v)
+  }
+}
+const tq = new Quaternion(), tm = new Matrix4(), tv = new Vector3(), tv2 = new Vector3(), tv3 = new Vector3(), calm = matchMedia('(prefers-reduced-motion: reduce)')

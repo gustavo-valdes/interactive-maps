@@ -2,6 +2,7 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Group
 import type { Ray } from '../../core/input'
 import type { SolarScenario } from './index'
 import { to } from './hud'
+import { SITES, type Moment } from './surface'
 import { dateText, distance, rateName, timeText, velocity } from './format'
 
 const W = 1400, H = 820, INK = '#f3efe8', DIM = '#a9a59d', ACC = '#ff7a5c'
@@ -9,7 +10,7 @@ interface Btn { x: number; y: number; w: number; h: number; run: () => void }
 
 /** Interfaz dentro de VR: panel flotante, rótulos y punto de referencia fijo bajo los pies. */
 export class XRPanel {
-  mesh: Mesh; root = new Group()
+  private ring: Mesh; mesh: Mesh; root = new Group()
   private cv = document.createElement('canvas'); private tex: CanvasTexture; private btns: Btn[] = []; private hot = -1
   private labels = new Map<string, Sprite>(); private rays: Line[] = []; private t = 0
   constructor(private s: SolarScenario) {
@@ -17,7 +18,7 @@ export class XRPanel {
     this.mesh = new Mesh(new PlaneGeometry(1.12, 1.12 * H / W), new MeshBasicMaterial({ map: this.tex, transparent: true, depthTest: false, depthWrite: false }))
     this.mesh.position.set(0, -.62, -1.12); this.mesh.rotation.x = -.5; this.mesh.renderOrder = 60
     // Referencia visual estable respecto del cuerpo: reduce el mareo durante el vuelo
-    const ring = new Mesh(new RingGeometry(.62, .635, 96), new MeshBasicMaterial({ color: INK, transparent: true, opacity: .35, depthTest: false, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = -1.25; ring.renderOrder = 59
+    const ring = new Mesh(new RingGeometry(.62, .635, 96), new MeshBasicMaterial({ color: INK, transparent: true, opacity: .35, depthTest: false, depthWrite: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = -1.25; ring.renderOrder = 59; this.ring = ring
     this.root.add(this.mesh, ring); this.root.visible = false; s.ctx.rig.add(this.root)
     for (const h of s.ctx.input.hands) {
       const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([0, 0, 0, 0, 0, -1]), 3))
@@ -52,11 +53,16 @@ export class XRPanel {
     mains.forEach((b, i) => btn(40 + i % 2 * 212, 40 + (i >> 1) * 74, 200, 62, b.data.name, () => s.travel(b), b === sel))
     const root = sel ? sel.data.parent ?? sel.data.id : '', moons = s.bodies.filter(b => b.data.parent === root)
     moons.forEach((b, i) => btn(500 + i % 4 * 218, 520 + (i >> 2) * 62, 206, 52, b.data.name, () => s.travel(b), b === sel))
-    if (sel) {
+    const L = s.landing; this.ring.visible = !L.landed
+    if (L.active && sel === L.body) {
+      const i = L.site!; c.fillStyle = INK; F(54, 600, 'Barlow Condensed'); c.fillText(i.name, 500, 98, 860); c.fillStyle = DIM; F(28); c.fillText(L.landed ? sel!.data.name : L.status, 500, 142)
+      c.fillStyle = INK; F(29); let y = 192; for (const l of wrap(c, i.text, 850).slice(0, 5)) { c.fillText(l, 500, y); y += 38 }
+      ;(['amanecer', 'mediodía', 'atardecer', 'noche'] as Moment[]).forEach((m, k) => btn(500 + k * 216, 396, 204, 58, m[0].toUpperCase() + m.slice(1), () => L.moment(m))); btn(500, 464, 420, 50, L.landed ? 'Despegar' : 'Cancelar', () => L.leave(), true)
+    } else if (sel) {
       c.fillStyle = INK; F(66, 600, 'Barlow Condensed'); c.fillText(sel.data.name, 500, 98)
       c.fillStyle = DIM; F(28); c.fillText(`${distance(Math.max(0, sel.dist - sel.data.R))} de la nave`, 500, 142)
       c.fillStyle = INK; F(30); let y = 196; for (const l of wrap(c, sel.data.text, 850).slice(0, 5)) { c.fillText(l, 500, y); y += 40 }
-      btn(500, 418, 420, 66, s.flight.mode === 'viaje' ? 'En viaje' : `Viajar ${to(sel.data.name)}`, () => s.travel(sel)); btn(936, 418, 420, 66, s.flight.mode === 'órbita' ? 'Salir de la órbita' : 'Orbitar aquí', () => s.orbit(), s.flight.mode === 'órbita')
+      const k = SITES[sel.data.id], bw = k ? 276 : 420; btn(500, 418, bw, 66, s.flight.mode === 'viaje' ? 'En viaje' : `Viajar ${to(sel.data.name)}`, () => s.travel(sel)); if (k) btn(790, 418, 276, 66, k.clouds ? 'Descender' : 'Aterrizar', () => s.land(sel)); btn(k ? 1080 : 936, 418, bw, 66, s.flight.mode === 'órbita' ? 'Salir de la órbita' : 'Orbitar aquí', () => s.orbit(), s.flight.mode === 'órbita')
     }
     const y = H - 104
     btn(40, y, 90, 64, '−', () => s.setRate(s.rateIndex - 1)); btn(142, y, 160, 64, s.paused ? 'Seguir' : 'Pausa', () => s.togglePause()); btn(314, y, 90, 64, '+', () => s.setRate(s.rateIndex + 1))
