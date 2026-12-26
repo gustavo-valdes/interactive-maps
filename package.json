@@ -1,0 +1,34 @@
+{
+  "name": "sistema-solar-vr",
+  "version": "1.0.0",
+  "description": "Sistema solar a escala real en realidad virtual (WebXR)",
+  "scripts": {
+    "test": "vitest run",
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gustavo-valdes/interactive-maps.git"
+  },
+  "bugs": {
+    "url": "https://github.com/gustavo-valdes/interactive-maps/issues"
+  },
+  "homepage": "https://github.com/gustavo-valdes/interactive-maps#readme",
+  "dependencies": {
+    "@fontsource/barlow": "^6.0.0",
+    "@fontsource/barlow-condensed": "^6.0.0",
+    "astronomy-engine": "^2.1.19",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.188.0",
+    "iwer": "^2.10.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "private": true
+}

@@ -1,0 +1,145 @@
+import { Quaternion, Vector3 } from 'three'
+import type { BodyView } from './body'
+import { TOUR, type Layer, type SolarScenario } from './index'
+import { M } from './body'
+import { dateText, distance, duration, num, rateName, timeText, velocity } from './format'
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = '') => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e }
+const LAYERS: [Layer, string, string][] = [
+  ['labels', 'Nombres', ''], ['orbits', 'Órbitas', ''], ['belt', 'Asteroides', '14.485 asteroides reales, con brillo aumentado'],
+  ['constellations', 'Constelaciones', ''], ['ambient', 'Aclarar lado nocturno', 'Ayuda visual: no ocurre en la realidad'],
+]
+
+/** Interfaz de escritorio y teléfono. */
+export class Hud {
+  root = el('div', 'hud')
+  private dests = el('nav', 'dests'); private card = el('section', 'card'); private labels = el('div', 'labels')
+  private live: [HTMLElement, () => string][] = []
+  private tags = new Map<BodyView, HTMLButtonElement>(); private stars: { e: HTMLElement; dir: Vector3 }[] = []
+  private date = el('strong'); private rate = el('span'); private speed = el('strong'); private where = el('span')
+  private pause = this.button('Pausar', () => this.s.togglePause()); private orbitBtn = this.button('Orbitar', () => this.s.orbit())
+  private power = el('input'); private tourBar = el('div', 'tour'); private note = el('p', 'note'); private noteT = 0; private tick = -1e9
+
+  constructor(private s: SolarScenario) {
+    const top = el('header'), menu = el('details', 'menu')
+    menu.append(el('summary', '', 'Capas'))
+    const box = el('div', 'pop')
+    for (const [id, name, hint] of LAYERS) {
+      const l = el('label'), c = el('input'); c.type = 'checkbox'; c.id = 'capa-' + id; c.checked = s.layers[id]; c.onchange = () => s.setLayer(id, c.checked)
+      const t = el('span', '', name); if (hint) t.append(el('small', '', hint)); l.append(c, t); box.append(l)
+    }
+    menu.append(box)
+    const ev = el('details', 'menu'); ev.append(el('summary', '', 'Eventos')); const evBox = el('div', 'pop')
+    for (const [t, f] of [['Próximo eclipse de Sol', () => s.eclipse('solar')], ['Próximo eclipse de Luna', () => s.eclipse('lunar')], ['Volver a la fecha actual', () => s.now()]] as [string, () => void][]) evBox.append(this.button(t, () => { ev.open = false; f() }))
+    ev.append(evBox)
+    const help = el('details', 'menu'); help.append(el('summary', '', 'Controles')); const h = el('div', 'pop keys')
+    for (const [k, t] of [['Arrastrar', 'mirar alrededor'], ['W A S D', 'avanzar y desplazarse'], ['R F', 'subir y bajar'], ['Q E', 'inclinar la nave'], ['Rueda', 'potencia de los motores'], ['Espacio', 'impulso ×4'], ['0 a 9', 'viajar al Sol o a un planeta'], ['O', 'entrar en órbita'], [', y .', 'ritmo del tiempo'], ['P', 'pausar'], ['H', 'ocultar la interfaz']]) { const r = el('div'); r.append(el('kbd', '', k), el('span', '', t)); h.append(r) }
+    h.append(el('p', '', 'En el teléfono: un dedo para mirar, dos dedos para ajustar la potencia y la palanca para avanzar. En visor VR: palanca izquierda para volar, derecha para girar y subir, gatillo para elegir.'))
+    const cr = el('p', '', 'Fuentes: ')
+    const links = [['Solar System Scope (CC BY 4.0)', 'https://www.solarsystemscope.com/textures/'], ['NASA y USGS Astrogeology', 'https://astrogeology.usgs.gov/search'], ['JPL Solar System Dynamics', 'https://ssd.jpl.nasa.gov/'], ['catálogo HYG (CC BY-SA 4.0)', 'https://codeberg.org/astronexus/hyg'], ['d3-celestial', 'https://github.com/ofrohn/d3-celestial']]
+    links.forEach(([t, u], i) => { const a = el('a', '', t); a.href = u; a.target = '_blank'; a.rel = 'noopener'; cr.append(a, i < links.length - 1 ? ', ' : '.') })
+    h.append(cr); help.append(h)
+    const list = this.button('Destinos', () => { this.dests.classList.toggle('open'); this.card.classList.remove('open') }); list.classList.add('only-small')
+    const tour = this.button('Recorrido', () => s.startTour()); tour.append(el('span', 'larga', '\u00a0guiado'))
+    top.append(list, tour, ev, menu, help)
+    for (const d of [menu, ev, help]) d.addEventListener('toggle', () => { if (d.open) for (const o of [menu, ev, help]) if (o !== d) o.open = false })
+    s.ctx.renderer.domElement.addEventListener('pointerdown', () => { for (const o of [menu, ev, help]) o.open = false; this.dests.classList.remove('open') })
+
+    const foot = el('footer'), clock = el('div', 'clock'), eng = el('div', 'engine'), ctl = el('div', 'ctl')
+    const slower = this.button('−', () => s.setRate(s.rateIndex - 1)), faster = this.button('+', () => s.setRate(s.rateIndex + 1))
+    slower.ariaLabel = 'Más lento o hacia atrás'; faster.ariaLabel = 'Más rápido'
+    const pick = el('input'); pick.type = 'date'; pick.id = 'fecha'; pick.min = '1700-01-01'; pick.max = '2299-12-31'; pick.ariaLabel = 'Ir a una fecha'; pick.onchange = () => { if (pick.value) s.setTime(Date.parse(pick.value + 'T12:00:00Z')) }
+    ctl.append(slower, this.pause, faster, pick); const read = el('div', 'read'); read.append(this.date, this.rate); clock.append(ctl, read)
+    this.power.type = 'range'; this.power.id = 'potencia'; this.power.min = '0'; this.power.max = '1'; this.power.step = '.01'; this.power.ariaLabel = 'Potencia de los motores'; this.power.oninput = () => s.ctx.input.setThrottle(+this.power.value)
+    const r2 = el('div', 'read'); r2.append(this.speed, this.where); const p = el('label', 'power'); p.append(el('span', '', 'Potencia'), this.power); eng.append(r2, p, this.orbitBtn); foot.append(clock, eng)
+
+    this.note.setAttribute('role', 'status')
+    this.root.append(this.labels, top, this.dests, this.card, this.tourBar, this.note, foot, this.stick()); s.ctx.ui.append(this.root)
+    for (const b of s.bodies) { const t = el('button', 'tag' + (b.data.parent ? ' minor' : ''), b.data.name); t.tabIndex = -1; t.style.setProperty('--c', b.data.color); t.onclick = () => s.select(b); this.tags.set(b, t); this.labels.append(t) }
+    for (const c of s.constellationDirs()) { const e = el('i', 'con', c.name); this.stars.push({ e, dir: c.dir }); this.labels.append(e) }
+    this.sync()
+  }
+  private button(t: string, f: () => void) { const b = el('button', '', t); b.type = 'button'; b.onclick = f; return b }
+
+  private stick() {
+    const base = el('div', 'stick'), knob = el('div'); base.append(knob); let id = -1
+    const set = (e: PointerEvent) => { const r = base.getBoundingClientRect(), k = r.width / 2; let x = (e.clientX - r.left) / k - 1, y = (e.clientY - r.top) / k - 1; const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l } knob.style.transform = `translate(${x * 34}px,${y * 34}px)`; this.s.ctx.input.setTouchStick(x, y) }
+    const end = () => { id = -1; knob.style.transform = ''; this.s.ctx.input.setTouchStick(0, 0) }
+    base.onpointerdown = e => { id = e.pointerId; base.setPointerCapture(id); set(e) }; base.onpointermove = e => { if (e.pointerId === id) set(e) }; base.onpointerup = base.onpointercancel = end
+    return base
+  }
+
+  showBody(b: BodyView | null) {
+    const s = this.s; this.live = []; this.card.replaceChildren(); this.card.hidden = !b
+    this.dests.replaceChildren()
+    const root = b ? b.data.parent ?? b.data.id : ''
+    for (const x of s.bodies.filter(x => !x.data.parent)) {
+      this.dests.append(this.dest(x, b))
+      const moons = s.bodies.filter(m => m.data.parent === x.data.id)
+      if (x.data.id === root && moons.length) { const g = el('div', 'moons'); g.append(...moons.map(m => this.dest(m, b))); this.dests.append(g) }
+    }
+    if (!b) return
+    const d = b.data, head = el('div', 'head'), h = el('h2', '', d.name), kind = d.parent ? `Luna de ${art(s.byId[d.parent].data.name)}` : d.kind[0].toUpperCase() + d.kind.slice(1)
+    head.append(h, el('p', 'kind', kind)); head.onclick = () => this.card.classList.toggle('open')
+    const go = this.button(`Viajar ${to(d.name)}`, () => { s.tour = null; s.travel(b); this.card.classList.remove('open') }); go.className = 'go'
+    const dl = el('dl'), row = (k: string, v: string | (() => string)) => { const r = el('div'), dd = el('dd'); r.append(el('dt', '', k), dd); dl.append(r); if (typeof v === 'string') dd.textContent = v; else { dd.textContent = v(); this.live.push([dd, v]) } }
+    row('Distancia a la nave', () => distance(Math.max(0, b.dist - d.R)))
+    if (d.id !== 'sun') {
+      row('Distancia al Sol', () => distance(b.pos.length())); row('La luz del Sol tarda', () => duration(b.pos.length() / 299792.458))
+    }
+    row('Diámetro', `${num(d.R * 2, d.R < 50 ? 1 : 0)} km` + (d.id === 'earth' ? '' : ` (${num(d.R / 6378.14, d.R > 6000 ? 1 : 3)} veces la Tierra)`))
+    const g = d.gm / d.R ** 2 * 1000; row('Gravedad', `${num(g, g < .1 ? 4 : 2)} m/s²` + (g > .1 && d.id !== 'earth' ? `: 70 kg se sentirían como ${num(70 * g / 9.8, g < 1 ? 1 : 0)}` : ''))
+    if (d.day) row('Día', d.day); if (d.year) row(d.parent ? 'Órbita' : 'Año', d.year); if (d.temp) row('Temperatura', d.temp); if (d.moons) row('Lunas', d.moons)
+    const look = el('p', 'look'); look.append(el('b', '', 'Qué observar. '), d.look)
+    const body = el('div', 'body'); body.append(el('p', '', d.text), look, dl); this.card.append(head, go, body)
+  }
+  private dest(x: BodyView, sel: BodyView | null) { const e = this.button(x.data.name, () => { this.s.tour = null; this.s.travel(x); this.dests.classList.remove('open') }); e.style.setProperty('--c', x.data.color); if (x === sel) e.setAttribute('aria-current', 'true'); return e }
+
+  notice(t: string) { this.note.textContent = t; this.noteT = performance.now() + 14000 }
+  toggleUi() { this.root.classList.toggle('clean'); if (this.root.classList.contains('clean')) this.notice('Interfaz oculta. Presiona H para mostrarla.') }
+  sync() {
+    const s = this.s; this.pause.textContent = s.paused ? 'Continuar' : 'Pausar'; this.orbitBtn.textContent = s.flight.mode === 'órbita' ? 'Salir de la órbita' : 'Orbitar'; this.orbitBtn.classList.toggle('on', s.flight.mode === 'órbita')
+    this.tourBar.replaceChildren(); if (s.tour) this.tourBar.append(el('span', '', `Recorrido: ${s.tour.i + 1} de ${TOUR.length}`), this.button('Siguiente', () => s.nextStop()), this.button('Terminar', () => s.endTour()))
+  }
+
+  private lastMode = ''; private shift = 0
+  update() {
+    const s = this.s, f = s.flight
+    if (f.mode !== this.lastMode) { this.lastMode = f.mode; this.sync() }
+    if (this.note.textContent && performance.now() > this.noteT) this.note.textContent = ''
+    if (performance.now() - this.tick > 110) {
+      this.tick = performance.now()
+      this.date.textContent = `${dateText(s.time)}, ${timeText(s.time)}`
+      this.rate.textContent = s.paused ? 'En pausa' : s.live ? 'Fecha y hora actuales' : cap(rateName(s.rateIndex))
+      this.speed.textContent = f.mode === 'viaje' ? `${velocity(f.speed)} hacia ${f.target!.data.name}` : velocity(f.speed)
+      const n = f.nearest(); this.where.textContent = f.mode === 'órbita' ? `Órbita ${f.frame.data.name === 'Sol' ? 'al Sol' : 'a ' + art(f.frame.data.name)}: ${duration(f.orbitPeriod())} por vuelta` + (s.rate === 1 ? '. Acelera el tiempo con +' : '') : f.speed > 299792 ? 'Más rápido que la luz: licencia de navegación' : n.dist < n.body.data.R * 4 ? `${distance(n.dist)} sobre ${art(n.body.data.name)}` : `A ${distance(n.dist)} ${n.body.data.name === 'Sol' ? 'del Sol' : 'de ' + art(n.body.data.name)}`
+      if (document.activeElement !== this.power) this.power.value = String(s.ctx.input.throttle)
+      for (const [e, v] of this.live) e.textContent = v()
+    }
+    // Centra la vista en el espacio libre entre la lista y la ficha
+    const c = s.ctx.camera, dom = s.ctx.renderer.domElement, W = dom.clientWidth, H = dom.clientHeight
+    const want = W > 860 && !this.root.classList.contains('clean') && document.body.classList.contains('volando') ? Math.min(125, W * .1) : 0
+    this.shift += (want - this.shift) * .08; c.setViewOffset(W, H, this.shift, 0, W, H)
+    this.place()
+  }
+  /** Ubica los rótulos y oculta los que se superponen; tienen prioridad el astro elegido y los más cercanos. */
+  private place() {
+    const s = this.s, cam = s.ctx.camera, W = s.ctx.renderer.domElement.clientWidth, H = s.ctx.renderer.domElement.clientHeight
+    const inv = cam.getWorldQuaternion(new Quaternion()).invert(), fy = H / 2 / Math.tan(cam.fov * Math.PI / 360), used: [number, number, number][] = []
+    const proj = (v: Vector3) => { v.applyQuaternion(inv); return v.z > -1e-9 * v.length() ? null : [W / 2 - this.shift + v.x / -v.z * fy, H / 2 - v.y / -v.z * fy] }
+    const order = [...s.bodies].sort((a, b) => +(b === s.selected) - +(a === s.selected) || +!!a.data.parent - +!!b.data.parent || b.angular - a.angular)
+    for (const b of order) {
+      const t = this.tags.get(b)!; let p: number[] | null = null
+      if (s.layers.labels && b.angular < .16 && s.labelled(b) && s.visibleFromShip(b)) p = proj(tmp.copy(b.rel).multiplyScalar(M))
+      if (p) { p[1] += Math.tan(b.angular) * fy + 6; const w = b.data.name.length * 8 + 16; if (p[0] < -20 || p[0] > W + 20 || p[1] > H || p[1] < 0 || used.some(u => Math.abs(u[0] - p![0]) < (u[2] + w) / 2 && Math.abs(u[1] - p![1]) < 22)) p = null; else used.push([p[0], p[1], w]) }
+      t.hidden = !p; if (p) { t.style.transform = `translate(-50%,0) translate(${p[0].toFixed(1)}px,${p[1].toFixed(1)}px)`; t.classList.toggle('sel', b === s.selected) }
+    }
+    for (const c of this.stars) {
+      const p = s.layers.constellations ? proj(tmp.copy(c.dir)) : null, ok = p && p[0] > 0 && p[0] < W && p[1] > 0 && p[1] < H && !s.bodies.some(b => b.angular > .03 && b.rel.angleTo(c.dir) < b.angular)
+      c.e.hidden = !ok; if (ok) c.e.style.transform = `translate(-50%,-50%) translate(${p![0].toFixed(1)}px,${p![1].toFixed(1)}px)`
+    }
+  }
+}
+const tmp = new Vector3(), cap = (t: string) => t[0].toUpperCase() + t.slice(1)
+export const to = (n: string) => n === 'Tierra' || n === 'Luna' ? 'a la ' + n : n === 'Sol' ? 'al Sol' : 'a ' + n
+const art = (n: string) => n === 'Tierra' || n === 'Luna' ? 'la ' + n : n === 'Sol' ? 'el Sol' : n
