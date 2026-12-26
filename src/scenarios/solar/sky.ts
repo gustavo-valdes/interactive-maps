@@ -17,6 +17,14 @@ function starColor(bv: number): [number, number, number] {
 }
 const points = (frag: string, vert: string, uniforms: any, defines = {}) => new ShaderMaterial({ vertexShader: vert, fragmentShader: frag, uniforms, defines, blending: AdditiveBlending, depthWrite: false })
 
+/** Catálogo en base64 (algunos alojamientos no entregan archivos binarios). Si falta, la escena sigue sin él. */
+async function floats(name: string) {
+  try {
+    const r = await fetch(`${BASE}data/${name}.txt`); if (!r.ok) throw new Error(`${name}: ${r.status}`)
+    return new Float32Array(Uint8Array.from(atob((await r.text()).trim()), c => c.charCodeAt(0)).buffer)
+  } catch (e) { console.warn(e); return new Float32Array(0) }
+}
+
 export class Sky {
   group = new Group()
   constellations = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color: 0x7f95b8, transparent: true, opacity: .3, depthWrite: false }))
@@ -39,8 +47,8 @@ export class Sky {
 
   async load() {
     const [stars, sky, belt, milky] = await Promise.all([
-      fetch(BASE + 'data/stars.bin').then(r => r.arrayBuffer()), fetch(BASE + 'data/sky.json').then(r => r.json()),
-      fetch(BASE + 'data/asteroids.bin').then(r => r.arrayBuffer()), loadTexture('milkyway.webp', 'data'),
+      floats('stars'), fetch(BASE + 'data/sky.json').then(r => r.json()),
+      floats('asteroids'), loadTexture('milkyway.webp', 'data'),
     ])
     this.data = sky
     // Marco ecuatorial J2000 → mundo
@@ -51,7 +59,7 @@ export class Sky {
     const dome = new Mesh(new SphereGeometry(1e5, 48, 24), new ShaderMaterial({ vertexShader: skyVert, fragmentShader: skyFrag, uniforms: this.uSky, side: BackSide, depthWrite: false }))
     dome.renderOrder = -20; dome.frustumCulled = false
 
-    const f = new Float32Array(stars), n = f.length / 5, p = new Float32Array(n * 3), m = new Float32Array(n), c = new Float32Array(n * 3)
+    const f = stars, n = f.length / 5, p = new Float32Array(n * 3), m = new Float32Array(n), c = new Float32Array(n * 3)
     for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) p[i * 3 + k] = f[i * 5 + k] * 1e5; m[i] = f[i * 5 + 3]; c.set(starColor(f[i * 5 + 4]), i * 3) }
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(p, 3)); g.setAttribute('mag', new BufferAttribute(m, 1)); g.setAttribute('color', new BufferAttribute(c, 3))
@@ -67,7 +75,7 @@ export class Sky {
     this.constellations.frustumCulled = false; this.constellations.renderOrder = -5; this.constellations.visible = false
     this.group.add(dome, s, this.constellations)
 
-    const e = new Float32Array(belt), k = e.length / 7, e1 = new Float32Array(k * 4), e2 = new Float32Array(k * 3)
+    const e = belt, k = e.length / 7, e1 = new Float32Array(k * 4), e2 = new Float32Array(k * 3)
     for (let i = 0; i < k; i++) { e1.set(e.subarray(i * 7, i * 7 + 4), i * 4); e2.set(e.subarray(i * 7 + 4, i * 7 + 7), i * 3) }
     const bg = new BufferGeometry()
     bg.setAttribute('position', new BufferAttribute(new Float32Array(k * 3), 3)); bg.setAttribute('el', new BufferAttribute(e1, 4)); bg.setAttribute('el2', new BufferAttribute(e2, 3))

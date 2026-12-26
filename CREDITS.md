@@ -7,7 +7,7 @@
 | Relieve de Mercurio | MESSENGER, USGS Astrogeology | Dominio público |
 | Relieve de la Luna y Marte | LOLA y MOLA, [NASA PDS Geosciences Node](https://pds-geosciences.wustl.edu/) | Dominio público |
 | Vía Láctea | [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851), NASA/Goddard Space Flight Center Scientific Visualization Studio | Dominio público |
-| Estrellas (`stars.bin`, `sky.json`) | [HYG Database](https://www.astronexus.com/hyg), David Nash. Selección hasta magnitud 7,3 | CC BY-SA 4.0 |
+| Estrellas (`stars.txt`, `sky.json`) | [HYG Database](https://www.astronexus.com/hyg), David Nash. Selección hasta magnitud 7,3 | CC BY-SA 4.0 |
 | Constelaciones | [d3-celestial](https://github.com/ofrohn/d3-celestial), © 2015 Olaf Frohn | BSD de 3 cláusulas |
 | Asteroides | [JPL Small-Body Database](https://ssd-api.jpl.nasa.gov/doc/sbdb_query.html) | Datos públicos |
 | Elementos y vectores de lunas y planetas | [JPL Solar System Dynamics](https://ssd.jpl.nasa.gov/) y Horizons | Datos públicos |

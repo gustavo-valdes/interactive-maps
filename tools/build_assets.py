@@ -162,7 +162,7 @@ def t_stars():
         rows.append((*v, float(r['mag']), float(r['ci'] or .6)))
         if r['proper'] and float(r['mag']) < 2.2:
             d = float(r['dist']); names.append([r['proper'], *[round(float(x), 5) for x in v], None if d > 99999 else round(d * 3.26156, 1)])
-    np.array(rows, '<f4').tofile(os.path.join(DATA, 'stars.bin'))
+    save_floats('stars', rows)
     lines, labels = [], []
     for f in json.load(open(src('clines.json')))['features']:
         for seg in f['geometry']['coordinates']:
@@ -173,6 +173,10 @@ def t_stars():
     json.dump({'names': names, 'lines': lines, 'labels': labels}, open(os.path.join(DATA, 'sky.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
     print('estrellas', len(rows), 'con nombre', len(names), labels[:2])
 
+def save_floats(name, rows):
+    import base64
+    with open(os.path.join(DATA, name + '.txt'), 'w') as f: f.write(base64.b64encode(np.array(rows, '<f4').tobytes()).decode())
+
 def t_asteroids():
     d = json.load(open(src('ast.json'))); r = []
     skip = ('134340 Pluto', '1 Ceres')
@@ -181,7 +185,7 @@ def t_asteroids():
         a = float(a); mm = 0.01720209895 / a ** 1.5              # rad/día
         m = np.radians(float(ma)) + mm * (2451545.0 - float(ep)) # anomalía media llevada a J2000
         r.append((a, float(e), *np.radians([float(i), float(om), float(w)]), m % (2 * np.pi), float(H)))
-    np.array(r, '<f4').tofile(os.path.join(DATA, 'asteroids.bin')); print('asteroides', len(r))
+    save_floats('asteroids', r); print('asteroides', len(r))
 
 def run(n):
     try: r = globals()['t_' + n](); return n, r
