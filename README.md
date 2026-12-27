@@ -27,6 +27,7 @@ Cada cambio en `main` se prueba, se compila y se despliega en <https://gustavo-v
 | Caminar, correr, saltar | W A S D, Mayús, Espacio | palanca, botón «Saltar» | palanca izquierda, botón lateral, botón A |
 | Tomar y lanzar una piedra | clic en una piedra o tecla E; arrastrarla hacia arriba y soltar, o mantener E | tocar una piedra o «Tomar piedra»; deslizarla hacia arriba, o mantener «Lanzar» | gatillo; mover el brazo y soltar |
 | Martillo y pluma | botón o tecla T | botón | panel |
+| Pilotar el Ingenuity (Jezero) | clic en él o tecla I; Espacio o R sube, F baja, W A S D avanza, Mayús acelera, C cambia la vista | tocarlo o «Pilotar Ingenuity»; «Subir», «Bajar» y palanca | panel o gatillo sobre él; palanca derecha sube y baja, izquierda avanza |
 | Sonido | botón del altavoz o tecla M | menú «Capas» | panel, en tierra |
 | Panel | H lo oculta | | botones X, Y o B |
 
@@ -68,6 +69,7 @@ Se camina dentro de un círculo de 150 m de radio. En los cuatro planetas sin su
 - El sonido se sintetiza en el navegador y es una interpretación. Cambia con la densidad del aire, la distancia al agua y la dirección de la vista. Donde no hay aire solo se oyen la respiración, los pasos y lo que llega por las botas. En el espacio hay silencio.
 - Las piedras vuelan con la gravedad y el aire de cada lugar, rebotan en el suelo y se hunden en el agua, el metano o la lava. Al caer se compara la distancia con la que alcanzarían en la Tierra (o en la Luna, si se lanzan desde la Tierra) con la misma velocidad inicial sobre terreno plano.
 - El experimento del martillo y la pluma reproduce el del Apolo 15 en los once lugares con suelo. `toss.test.ts` contrasta la caída y los lanzamientos sin aire con la solución exacta.
+- El Ingenuity vuela en Jezero con los máximos que alcanzó el real: 24 m de altura y 10 m/s. Acelera y frena inclinándose, hasta 20°, con la gravedad de Marte: a toda velocidad tarda unos 8 s en detenerse. Se puede alejar hasta 700 m. En realidad virtual se pilota de pie, desde el suelo, para evitar el mareo.
 - Los truenos de Júpiter y Saturno llegan después del relámpago, con un retardo proporcional a la distancia y un máximo de 15 s.
 - La exposición se adapta a la luz disponible; de noche todo se ve más claro de lo que sería a simple vista.
 - El salto usa la gravedad de cada astro y la misma velocidad inicial en todos (2,7 m/s).
@@ -91,6 +93,7 @@ Máximo observado en cuatro fechas (1900, 2000, 2026 y 2050), según `npm test`:
 - La exposición compensa casi toda la pérdida de luz solar con la distancia, como lo haría una cámara.
 - Los coeficientes atmosféricos distintos de los terrestres son valores plausibles, no mediciones.
 - El tamaño y la densidad de las piedras, su rebote y el roce de la pluma son valores estimados. Los lanzamientos no consideran el viento.
+- La rapidez de ascenso y descenso del helicóptero y el tiempo que tardan sus rotores en acelerar son estimados, igual que el polvo que levantan. El vuelo no considera viento, batería ni daños.
 - Los perfiles de viento de los planetas gaseosos son aproximados y las manchas solares son generadas.
 - Las nubes terrestres provienen de una imagen fija; no representan el clima de la fecha.
 - Desde el espacio, el relieve se representa mediante iluminación. Solo hay terreno tridimensional en los lugares de aterrizaje.

@@ -86,7 +86,7 @@ input[type=date]::-webkit-calendar-picker-indicator{margin:0;opacity:.9;cursor:p
 .stick{display:none;position:absolute;left:22px;bottom:178px;width:112px;height:112px;border-radius:50%;border:1px solid var(--line);background:rgba(243,239,232,.07);touch-action:none}
 .stick div{position:absolute;inset:32px;border-radius:50%;background:rgba(243,239,232,.5)}
 .hud .side{pointer-events:none}.side{position:absolute;right:var(--g);bottom:178px;z-index:1;display:flex;flex-direction:column-reverse;align-items:stretch;gap:9px}.side button{background:var(--pane);pointer-events:auto}.side .gyro.on{background:var(--ink)}
-.side .jump{display:none}.side button:disabled{opacity:.5}
+.side button.on{background:var(--acc);color:#1a0c08}.side .jump{display:none}.side button:disabled{opacity:.5}
 .side .stone{--p:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:linear-gradient(90deg,var(--acc) calc(var(--p)*100%),transparent 0),var(--pane)}
 .hud{user-select:none;-webkit-user-select:none}.card .body{user-select:text;-webkit-user-select:text}
 .hud .flying{pointer-events:none}.flying{position:absolute;left:50%;top:21%;transform:translateX(-50%);margin:0;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;text-shadow:0 0 4px #000,0 0 12px #000;pointer-events:none}.flying:empty{display:none}
@@ -124,4 +124,12 @@ input[type=date]::-webkit-calendar-picker-indicator{margin:0;opacity:.9;cursor:p
   .note{left:var(--g);transform:none;max-width:calc(100vw - 390px);font-size:14px}
   #intro{padding-bottom:20px}#intro h1{font-size:52px}#intro p{margin:8px 0 14px}#nota-vr{margin-top:10px!important}
 }
+/* Al mando del helicóptero, en pantallas chicas solo quedan los controles */
+@media (max-width:860px),(max-height:500px){
+  .piloto .card,.piloto footer{display:none}
+  .piloto .side{left:var(--g);right:var(--g);bottom:max(14px,env(safe-area-inset-bottom,0px));flex-flow:row nowrap;max-width:none;gap:7px}.piloto .side button{flex:1 1 auto;padding:0 6px;font-size:14px}
+  .piloto .side .rise,.piloto .side .sink{position:absolute;right:0;width:118px;height:58px;font-size:16px}.piloto .side .rise{bottom:130px}.piloto .side .sink{bottom:62px}
+  .piloto .stick{bottom:84px;left:var(--g)}
+}
+@media (max-width:860px) and (min-height:501px){.piloto .flying{top:176px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

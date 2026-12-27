@@ -57,11 +57,11 @@ export class SolarScenario implements Scenario {
     this.select(e)
 
     const inp = ctx.input; for (const e of ['pointerup', 'touchend', 'keydown']) addEventListener(e, () => this.sound.unlock(), { passive: true })
-    inp.onTap = n => { const t = this.landing.toss; if (t?.tap(this.landing.inSite(this.screenRay(n).dir))) return; const b = this.pick(this.screenRay(n), .02); if (b) this.select(b) }
-    inp.onHover = n => { ctx.renderer.domElement.style.cursor = n && (this.landing.toss?.over(this.landing.inSite(this.screenRay(n).dir)) || this.pick(this.screenRay(n), .012)) ? 'pointer' : '' }
+    inp.onTap = n => { const t = this.landing.toss, h = this.landing.heli; if (h && !h.piloting && !t?.held && h.hit(this.landing.eye, this.landing.inSite(this.screenRay(n).dir))) return this.landing.pilot(true); if (this.landing.piloting) return; if (t?.tap(this.landing.inSite(this.screenRay(n).dir))) return; const b = this.pick(this.screenRay(n), .02); if (b) this.select(b) }
+    inp.onHover = n => { ctx.renderer.domElement.style.cursor = n && !this.landing.piloting && (this.landing.heli?.hit(this.landing.eye, this.landing.inSite(this.screenRay(n).dir)) || this.landing.toss?.over(this.landing.inSite(this.screenRay(n).dir)) || this.pick(this.screenRay(n), .012)) ? 'pointer' : '' }
     inp.onGrab = (n, ms) => this.landing.toss?.grab(n, ms) ?? false; inp.onDrag = (n, ms) => this.landing.toss?.move(n, ms); inp.onDrop = ok => this.landing.toss?.drop(ok)
     inp.onKeyUp = c => { if (c === 'KeyE') this.landing.toss?.charge(false) }
-    inp.onXRHold = (r, i, down) => { const t = this.landing.toss; if (!t) return; if (!down) t.letGo(i); else if (!t.held && !this.panel.over(r)) t.take(i) }
+    inp.onXRHold = (r, i, down) => { const t = this.landing.toss; if (!t) return; if (!down) t.letGo(i); else if (!t.held && !this.panel.over(r)) { const h = this.landing.heli; if (h?.hit(this.landing.eye, this.landing.inSite(r.dir))) this.landing.pilot(true); else t.take(i) } }
     inp.onKey = c => this.key(c)
     inp.onXRSelect = (r, i) => { this.sound.unlock(); if (this.landing.toss?.hand === i) return; if (!this.panel.press(r)) { const b = this.pick(r, .045); if (b) { this.select(b); this.panel.show(true) } } }
     inp.onXRButton = (h, i) => { if (h === 'left' || i === 5) this.panel.show(!this.panel.mesh.visible); else if (i === 4) { if (this.landing.landed) this.landing.jump(); else if (this.selected) this.travel(this.selected) } }
@@ -111,6 +111,8 @@ export class SolarScenario implements Scenario {
   }
   private key(c: string) {
     if (c === 'KeyE' && this.landing.toss) { const t = this.landing.toss; if (t.held) t.charge(true); else this.takeStone(); return }
+    if (c === 'KeyI' && this.landing.heli) return this.landing.pilot()
+    if (c === 'KeyC' && this.landing.piloting) return this.landing.camera()
     if (c === 'KeyT' && this.landing.toss) return this.landing.toss.experiment()
     if (c === 'KeyP') this.togglePause(); else if (c === 'Period') this.setRate(this.rateIndex + 1); else if (c === 'Comma') this.setRate(this.rateIndex - 1)
     else if (c === 'KeyO') this.orbit(); else if (c === 'KeyG' && this.selected) this.travel(this.selected); else if (c === 'KeyH') this.hud.toggleUi(); else if (c === 'KeyM') this.sound.toggle(); else if (c === 'Space') this.landing.jump()

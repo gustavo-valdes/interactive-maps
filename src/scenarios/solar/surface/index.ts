@@ -9,6 +9,7 @@ import { Panorama } from './panorama'
 import { apollo, DECK, platform, venera } from './props'
 import { plumes, type Plume } from './plumes'
 import { SITES, sitesOf, type Site } from './sites'
+import { Heli, LIMIT } from './heli'
 import { Toss } from './toss'
 import { skyDome } from './skydome'
 import { E0, SkyLight } from './skylight'
@@ -50,7 +51,7 @@ export function findSun(f: (ms: number) => number, from: number, day: number, ta
 /** Entorno de un sitio: relieve o nubes, cielo, luces y objetos. */
 class World {
   root = new Group(); u: Record<string, IUniform>; light: SkyLight; terrain?: Terrain; dome?: Mesh; sea?: Mesh; pan?: Panorama; storm?: Lightning; lamps: ReturnType<typeof lights>
-  ready = false; progress = 0; failed = false; blocks: { x: number; z: number; r: number }[] = []; toss: Toss | null = null
+  ready = false; progress = 0; failed = false; blocks: { x: number; z: number; r: number }[] = []; toss: Toss | null = null; heli: Heli | null = null
   constructor(public site: Site, public b: BodyView, private mobile: boolean) {
     const a = site.air, k = (i: number) => a ? a.br[i] + (a.ab?.[i] ?? 0) + a.be[i] : 0
     this.light = new SkyLight(a, b.data.R)
@@ -69,11 +70,13 @@ class World {
       this.sea = cloudSea(u, site.clouds, b.data.R, this.mobile); this.pan = await Panorama.create(u, this.mobile); this.root.add(this.sea, platform(u), this.pan.mesh); if (site.clouds.storm) this.storm = new Lightning()
     } else {
       const clear: [number, number, number][] = [[site.start[0], site.start[1], 2.4]], tile = site.water || site.plumes ? waveTile() : null; if (tile) this.tile = tile; if (site.prop) { const r = site.prop === 'apolo' ? 6 : 1.9; clear.push([0, 0, r]); this.blocks.push({ x: 0, z: 0, r: site.prop === 'apolo' ? 3 : 1.35 }) }
+      if (site.heli) clear.push([site.heli[0], site.heli[1], 1.3])
       this.terrain = new Terrain(site.ground!, b.data.R, u, !!site.air, this.mobile, !!site.water); this.root.add(this.terrain.group)
       await this.terrain.load(id, clear, f => { this.progress = f * .86 }); this.blocks.push(...this.terrain.rocks.filter(r => r.r > .3))
       if (site.water && tile) { const v = this.terrain.river!, g = await waterMesh(v, (x, z) => this.height(x, z), b.data.R, this.mobile); this.root.add(waterSurface(g, waterMaterial(site.water, u, tile, site.ground!.files.includes('c'), !!site.air))) }
       if (site.plumes && tile) { const p: Plume[] = site.plumes.list.map(([x, z, w, h, a]) => ({ x, y: this.height(x, z) - (site.plumes!.jet ? 14 : 1), z, w, h, a })); this.root.add(plumes(p, u, tile, site.plumes.jet, !!site.air)) }
       if (site.prop) { const o = site.prop === 'apolo' ? await apollo(u) : venera(u); o.position.y = this.height(0, 0) + (site.prop === 'apolo' ? -.06 : -.05); o.rotation.y = site.prop === 'apolo' ? .3 : .6; this.root.add(o) }
+      if (site.heli) { const t = this.terrain, h = this.heli = new Heli({ height: (x, z) => t.surface(x, z), g: b.data.gm / b.data.R ** 2 * 1000 }); await h.load(u); h.put(site.heli[0], site.heli[1], -site.heading * Math.PI / 180 + .5); this.blocks.push(h.block); this.root.add(h.root) }
       const self = this, eye = s.landing.eye; this.toss = new Toss({ site, g: b.data.gm / b.data.R ** 2 * 1000, eye, root: this.root, u, blocks: this.blocks, pebbles: this.terrain.pebbles, height: (x, z) => self.height(x, z), depth: (x, z) => self.depth(x, z) }, s.sound)
       this.toss.onMessage = t => { s.hud.notice(t); s.panel.toast(t) }; this.toss.onState = () => { s.hud.sync(); if (this.toss!.dropping) s.panel.veil(true); s.panel.draw() }
     }
@@ -86,7 +89,7 @@ class World {
   /** Profundidad del líquido en un punto, m; negativa en tierra. */
   depth(x: number, z: number) { const v = this.terrain?.river; return v ? v.at(x, z).sd < -3 ? -9 : v.level(x, z) - (x * x + z * z) / (2e3 * this.b.data.R) - this.height(x, z) : -9 }
   private tile: { dispose(): void } | null = null
-  dispose() { this.tile?.dispose(); this.root.removeFromParent(); this.lamps.sky.removeFromParent(); this.lamps.sun.dispose(); this.terrain?.dispose(); this.pan?.dispose(); this.light.dispose(); this.root.traverse(o => { const m = o as Mesh; if (m.geometry) { m.geometry.dispose(); (m.material as { dispose(): void }).dispose() } }); if (this.u.tCloud.value !== BLACK) this.u.tCloud.value.dispose() }
+  dispose() { this.tile?.dispose(); this.heli?.dispose(); this.root.removeFromParent(); this.lamps.sky.removeFromParent(); this.lamps.sun.dispose(); this.terrain?.dispose(); this.pan?.dispose(); this.light.dispose(); this.root.traverse(o => { const m = o as Mesh; if (m.geometry) { m.geometry.dispose(); (m.material as { dispose(): void }).dispose() } }); if (this.u.tCloud.value !== BLACK) this.u.tCloud.value.dispose() }
 }
 
 /** Aterrizaje, exploración a pie y despegue, sin pantallas intermedias. */
@@ -103,7 +106,9 @@ export class Landing {
   get active() { return this.phase !== 'no' && this.phase !== 'viaje' }
   get landed() { return this.phase === 'suelo' }
   get river() { return this.w?.terrain?.river ?? null }
-  get toss() { return this.landed ? this.w?.toss ?? null : null }
+  get heli() { return this.landed ? this.w?.heli ?? null : null }
+  get piloting() { return !!this.heli?.piloting }
+  get toss() { return this.landed && !this.piloting ? this.w?.toss ?? null : null }
   get airborne() { return this.air }
   /** Profundidad del líquido bajo los pies, m. */
   depth() { return this.w?.depth(this.eye.x, this.eye.z) ?? -9 }
@@ -146,11 +151,50 @@ export class Landing {
     this.go(e.ms); if (!e.found || m === 'noche' && up > -1) this.s.hud.notice('En esta época y latitud el Sol no se pone: avancé hasta el punto más cercano de su recorrido.')
     this.s.hud.sync()
   }
-  jump() { if (this.landed && !this.air) { this.vy = 2.7; this.air = true } }
+  private post = new Vector3(); private look0 = [0, 0]; private edge = -1e9; private hinted = false
+  /** Toma o deja el mando del helicóptero. Quien pilota se queda en su lugar; la vista puede seguir al aparato. */
+  pilot(on = !this.piloting) {
+    const h = this.heli, s = this.s, xr = s.ctx.renderer.xr.isPresenting; if (!h || on === h.piloting) return
+    if (on) {
+      if (this.air) return; this.w!.toss?.release(); this.post.copy(this.eye); this.look0 = [this.yaw, this.pitch]; h.piloting = true; h.close = !xr && !this.fromGround
+      if (!xr && !s.ctx.input.gyro.active) { this.pitch = -.2; this.yaw = Math.atan2(-(h.flight.p.x - this.eye.x), -(h.flight.p.z - this.eye.z)) }
+      if (!this.hinted || xr) { this.hinted = true; const t = xr ? 'Palanca derecha: subir y bajar. Palanca izquierda: avanzar hacia donde miras.' : matchMedia('(pointer: coarse)').matches ? 'Mantén «Subir» para despegar. La palanca lo lleva hacia donde miras.' : 'Mantén Espacio o R para despegar y F para bajar. W A S D lo lleva hacia donde miras; con Mayús va más rápido.'; s.hud.notice(t); s.panel.toast(t) }
+    } else { const away = h.flight.up; h.piloting = false; this.eye.copy(this.post); this.ground = this.eye.y - EYE; if (h.close && !s.ctx.input.gyro.active) { this.yaw = this.look0[0]; this.pitch = this.look0[1] } if (away) s.hud.notice('El Ingenuity aterriza por su cuenta. Puedes volver a pilotarlo desde aquí.') }
+    s.ctx.input.touchLift = 0; s.hud.sync(); s.panel.draw()
+  }
+  private fromGround = false
+  /** Alterna entre seguir al helicóptero de cerca y mirarlo desde el suelo. */
+  camera() { const h = this.heli; if (!h?.piloting || this.s.ctx.renderer.xr.isPresenting) return; this.fromGround = h.close; h.close = !h.close; if (h.close && !this.s.ctx.input.gyro.active) this.pitch = -.2; this.s.hud.sync() }
+  private fly(dt: number, xr: boolean) {
+    const s = this.s, h = this.w!.heli!, inp = s.ctx.input, f = h.flight, on = h.piloting, m = inp.move, len = Math.min(1, Math.hypot(m.x, m.z)), c = Math.cos(this.yaw), n = Math.sin(this.yaw)
+    if (on && !h.close && Math.hypot(f.p.x - this.post.x, f.p.z - this.post.z) > LIMIT.sight * 1.7) h.close = !xr
+    const pace = len > .02 ? (matchMedia('(pointer: coarse)').matches || xr || inp.run ? 1 : .55) : 0, stick = on ? { x: (m.x * c + m.z * n) * pace, z: (-m.x * n + m.z * c) * pace, lift: Math.max(-1, Math.min(1, inp.lift)) } : { x: 0, z: 0, lift: -1 }
+    if (!on && !f.up) stick.lift = 0
+    const r = h.update(dt, stick, this.heading(), h.close ? LIMIT.radius : LIMIT.sight), d = tv.copy(f.p).sub(this.eye).length()
+    if (r === 'toca') { if (on) { s.hud.notice(f.report); s.panel.toast(f.report) } this.w!.toss?.wash(f.p, 1); s.sound.impact(.017, 240, d, 0, .25, false) }
+    if (r === 'borde' && performance.now() - this.edge > 2e4) { this.edge = performance.now(); const t = h.close ? `Llegaste al límite de la zona de vuelo: ${LIMIT.radius} m.` : `Desde el suelo se pilota hasta ${LIMIT.sight} m de distancia, para no perderlo de vista.`; s.hud.notice(t); s.panel.toast(t) }
+    if (f.rotor > .55 && f.height < 3) this.w!.toss?.wash(f.p, (1 - f.height / 3) * f.rotor * Math.min(1, dt * 30))
+    const dir = tv.copy(f.p).sub(this.eye), a = this.heading(); s.sound.rotor(f.rotor, d, d > .1 ? (dir.x * Math.cos(a) - dir.z * Math.sin(a)) / d * .7 : 0, f.up ? Math.hypot(f.a.x, f.a.z) / 1.4 : 0)
+  }
+  /** Vista mientras se pilota. */
+  private chase(dt: number, xr: boolean) {
+    const s = this.s, h = this.w!.heli!, inp = s.ctx.input, gyro = inp.gyro.active, f = s.flight, p = h.flight.p; this.yaw += inp.look.y
+    this.pitch = gyro || xr ? this.pitch * Math.exp(-dt * 4) : Math.min(h.close ? .35 : 1.5, Math.max(-1.4, this.pitch + inp.look.x)); inp.look.set(0, 0, 0)
+    if (h.close && !xr) {
+      const face = this.face(this.yaw, this.pitch, new Quaternion()).multiply(inp.gyro.head), D = innerWidth < innerHeight ? 3.7 : 2.9, back = new Vector3(0, 0, D).applyQuaternion(face), up = new Vector3(0, .1, 0).applyQuaternion(face)
+      const x = p.x + back.x + up.x, z = p.z + back.z + up.z; this.eye.set(x, Math.max(this.w!.terrain!.surface(x, z) + .3, p.y + .28 + back.y + up.y), z)
+    } else {
+      this.eye.copy(this.post)
+      if (!gyro && !xr && h.flight.up) { const d = tv2.copy(p).sub(this.eye); let q = Math.atan2(-d.x, -d.z) - this.yaw; q = Math.atan2(Math.sin(q), Math.cos(q)); const k = 1 - Math.exp(-dt * 3); this.yaw += q * k; this.pitch += (Math.atan2(d.y, Math.hypot(d.x, d.z)) - .1 - this.pitch) * k }
+    }
+    this.alt = 0; this.at.copy(this.local(this.eye)); this.place(this.at); this.face(this.yaw, xr ? 0 : this.pitch, f.quat).premultiply(this.Sq)
+  }
+  jump() { if (this.landed && !this.piloting && !this.air) { this.vy = 2.7; this.air = true } }
   leave(then: (() => void) | null = null) {
     if (this.phase === 'viaje') { this.reset(); then?.(); return }
     if (!this.active) { then?.(); return }
     this.then = then; if (this.phase === 'ascenso') return
+    if (this.piloting) this.pilot(false)
     if (this.phase === 'espera') { this.reset(); this.then = null; then?.(); return }
     if (this.phase === 'descenso') {
       if (this.t < 7.5) { this.reset(); this.then = null; then?.(); return }                                 // todavía en altura: basta con interrumpir
@@ -187,7 +231,7 @@ export class Landing {
       if (xr) this.p0.copy(this.local(this.eye)).addScaledVector(this.up, Math.min(40, b.data.R * .02))       // en VR se aparece sobre el lugar, sin giros
       this.yaw = -this.site!.heading * Math.PI / 180; this.pitch = 0; if (this.note) s.hud.notice(this.note); s.hud.sync()
     }
-    if (this.phase === 'descenso') this.descend(dt, xr); else if (this.phase === 'ascenso') this.ascend(xr); else this.walk(dt, xr)
+    if (this.phase === 'descenso') this.descend(dt, xr); else if (this.phase === 'ascenso') this.ascend(xr); else { if (w.heli) this.fly(dt, xr); if (this.piloting) this.chase(dt, xr); else this.walk(dt, xr) }
     if (this.phase === 'no') return
     f.pos.copy(b.pos).add(f.offset); f.speed = 0; this.environment(dt)
     if (w.toss) { if (!this.landed) w.toss.release(); this.handle(w.toss, dt, xr) }
@@ -276,7 +320,9 @@ export class Landing {
     const { sun: lamp, sky } = w.lamps; lamp.color.setRGB(L.sun.x, L.sun.y, L.sun.z); lamp.castShadow = (cover || sin > .015) && h < 3000; w.terrain?.updateShade(cover ? Y : sun)
     // La sombra se ancla a la grilla de su mapa para que no vibre al caminar
     if (cover) sun.set(.34, .9, -.27).normalize()                                   // bajo nubes continuas la luz llega de lo alto, sin dirección clara
-    const c = lamp.shadow.camera, px = (c.right - c.left) / lamp.shadow.mapSize.x, r = tv.crossVectors(sun, Math.abs(sun.y) > .9 ? X : Y).normalize(), t = tv2.crossVectors(r, sun), f = this.forward(), o = tv3.copy(xz).addScaledVector(f, (c.right) * .55); o.y = xz.y
+    const c = lamp.shadow.camera, air = this.piloting && w.heli!.close ? w.heli!.flight : null; this.reach ||= c.right
+    { const s = air ? Math.min(this.reach, 7 + Math.round(air.height * 2) * .8) : this.reach; if (Math.abs(s - c.right) > .01) { c.left = c.bottom = -s; c.right = c.top = s; c.updateProjectionMatrix() } }          // al pilotar, más detalle alrededor del helicóptero
+    const px = (c.right - c.left) / lamp.shadow.mapSize.x, r = tv.crossVectors(sun, Math.abs(sun.y) > .9 ? X : Y).normalize(), t = tv2.crossVectors(r, sun), f = this.forward(), o = air ? tv3.copy(air.p) : tv3.copy(xz).addScaledVector(f, (c.right) * .55); if (!air) o.y = xz.y
     o.addScaledVector(r, Math.round(o.dot(r) / px) * px - o.dot(r)).addScaledVector(t, Math.round(o.dot(t) / px) * px - o.dot(t)); lamp.target.position.copy(o); lamp.position.copy(o).addScaledVector(sun, 130)
     const k = site.air ? .22 : .18, G = Math.max(0, sin) * k; sky.position.copy(Y).applyQuaternion(this.Sq); sky.color.setRGB(L.ambient.x, L.ambient.y, L.ambient.z)
     const a = site.ground?.rocks.color ?? site.clouds!.mid; sky.groundColor.setRGB((L.sun.x * G + L.ambient.x * .3) * a[0] * 5, (L.sun.y * G + L.ambient.y * .3) * a[1] * 5, (L.sun.z * G + L.ambient.z * .3) * a[2] * 5)
@@ -288,7 +334,7 @@ export class Landing {
     if (w.pan?.done) { const k = 1 - smooth(200, 2600, h); w.pan.step(s.ctx.renderer, dt, false, k); w.sea!.visible = k < 1 }
     w.pan?.mesh.position.copy(xz); if (w.storm && h < 5e4 && w.storm.update(dt, u)) { const p = u.uFlashP.value as Vector3, a = this.heading(); s.sound.thunder(Math.hypot(p.x, p.z) / 1000, (p.x * Math.cos(a) - p.z * Math.sin(a)) / Math.hypot(p.x, p.z)) }
   }
-  private gain = 1; private fresh = true
+  private reach = 0; private gain = 1; private fresh = true
   private forward() { const d = new Vector3(0, 0, -1).applyQuaternion(this.s.ctx.input.gyro.head).applyQuaternion(this.s.flight.quat).applyQuaternion(this.Sq.clone().invert()); d.y = 0; return d.normalize() }
   private sunSeen(d: Vector3, p: Vector3) {
     const hz = Math.hypot(d.x, d.z), tan = d.y / (hz || 1e-6); if (!this.w!.terrain) return smooth(-.012, .02, d.y) * (this.w!.pan?.clear ?? 1)

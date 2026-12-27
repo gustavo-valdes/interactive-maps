@@ -26,6 +26,8 @@ export interface Site {
   lat: number; lon: number; name: string; short: string; text: string; look: string; real: string
   heading: number; start: [number, number]; ev: number; adapt?: number; morning: number; dusk?: boolean
   temp: string; press: string; air: Air | null; ground?: Ground; clouds?: Clouds; prop?: 'apolo' | 'venera'
+  /** Posición del helicóptero Ingenuity, m. */
+  heli?: [number, number]
 }
 
 export const SITES: Record<string, Site> = {
@@ -132,8 +134,9 @@ export const SITES: Record<string, Site> = {
   jezero: {
     body: 'mars', lat: 18.43811, lon: 77.41357, name: 'Delta del cráter Jezero', short: 'Delta de Jezero', heading: 306, start: [0, 0], ev: 1.45, adapt: .42, morning: 32,
     text: 'Hace más de 3.500 millones de años un río desembocaba aquí en un lago y dejó un delta. El cerro que tienes delante, Kodiak, es un resto aislado de ese delta.',
-    look: 'Busca las capas inclinadas de Kodiak: el robot Perseverance las fotografió, y son la huella de sedimentos que el río depositó en el lago. Detrás se ve el frente del delta.',
-    real: 'Real: relieve de 1 m y fotografía de 25 cm por píxel de la sonda MRO. Generado: rocas sueltas, color, estratos finos y textura.',
+    look: 'Busca las capas inclinadas de Kodiak: el robot Perseverance las fotografió, y son la huella de sedimentos que el río depositó en el lago. A unos pasos está el helicóptero Ingenuity: puedes pilotarlo.',
+    real: 'Real: relieve de 1 m y fotografía de 25 cm por píxel de la sonda MRO. Generado: rocas sueltas, color, estratos finos y textura. El Ingenuity es el modelo de la NASA; hizo su primer vuelo unos 2 km al este de aquí.',
+    heli: [-4.7, -2],
     temp: '−80 a −20 °C', press: '0,007 atm',
     air: { Hr: 11, br: [.00003, .00006, .00014], Hm: 11, bs: [.0435, .040, .0315], be: [.045, .045, .045], g: [.62, .68, .78], ms: .075, top: 70 },
     ground: { kind: 'mars', files: ['c', 'cm'], c: [256, 1280], rough: .14, rocks: { n: 8000, min: .15, max: 1.7, flat: .62, color: [.175, .112, .078], pow: 2.0 } },

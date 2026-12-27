@@ -1,3 +1,4 @@
+import { HUM } from './heli'
 import type { Landing } from './index'
 import type { Ground, Site } from './sites'
 
@@ -85,6 +86,15 @@ export class Sound {
   }
   whoosh(rho: number, v: number) { if (this.awake && rho > .005) this.burst(this.white, 'bandpass', 500 + v * 45, 1.4, Math.min(.16, .012 * v) * Math.min(1, .3 + rho), .05, .16) }
 
+  private hum: { o: OscillatorNode[]; f: BiquadFilterNode; g: GainNode; p: StereoPannerNode; bus: GainNode; air: Loop } | null = null
+  /** Zumbido del Ingenuity: el paso de las aspas, a unos 84 Hz, y el aire que mueven. */
+  rotor(k: number, d: number, pan: number, load: number) {
+    if (this.hum && (this.hum.bus !== this.bus || k < .01)) { const h = this.hum, t = this.ctx!.currentTime; this.hum = null; h.g.gain.setTargetAtTime(0, t, .1); h.o.forEach(o => o.stop(t + .8)); h.air.g.gain.setTargetAtTime(0, t, .1); h.air.src.stop(t + .8) }
+    if (!this.awake || k < .01) return; const c = this.ctx!, t = c.currentTime
+    if (!this.hum) { const f = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner(); f.type = 'lowpass'; f.Q.value = .8; g.gain.value = 0; f.connect(g).connect(p).connect(this.bus!); const o = [1, 1.012, 2].map((m, i) => { const q = c.createOscillator(), v = c.createGain(); q.type = i === 2 ? 'triangle' : 'sawtooth'; v.gain.value = [.5, .4, .5][i]; q.connect(v).connect(f); q.start(); return q }); this.hum = { o, f, g, p, bus: this.bus!, air: this.loop(this.white, 'bandpass', 900, .8) } }
+    const h = this.hum, a = k * k / (1 + d * .16), hz = HUM * Math.max(.12, k); h.o.forEach((o, i) => o.frequency.setTargetAtTime(hz * [1, 1.012, 2][i], t, .08)); h.f.frequency.setTargetAtTime(180 + 620 * k / (1 + d * .03) + 160 * load, t, .1); h.g.gain.setTargetAtTime(.30 * a, t, .1); h.p.pan.setTargetAtTime(clamp(pan, -1, 1), t, .1); this.set(h.air, .10 * a * (1 + .5 * load), pan, .1)
+  }
+
   /** Acerca el sonido del cauce al oído: suma la corriente cercana ponderada por velocidad, espuma y distancia. */
   private listen(L: Landing, yaw: number) {
     const v = L.river!, e = L.eye; let g = 0, sx = 0, sz = 0
@@ -123,7 +133,7 @@ export class Sound {
     this.steps(L, site)
   }
   private steps(L: Landing, site: Site) {
-    const e = L.eye, d = Math.hypot(e.x - this.last.x, e.z - this.last.z); this.last.x = e.x; this.last.z = e.z; if (!L.landed) { this.walked = 0; this.flying = false; return }
+    const e = L.eye, d = Math.hypot(e.x - this.last.x, e.z - this.last.z); this.last.x = e.x; this.last.z = e.z; if (!L.landed || L.piloting) { this.walked = 0; this.flying = false; return }
     const [f, len, vol] = STEP[site.ground?.kind ?? 'plataforma'], hit = (k: number) => {
       const wet = L.river && L.depth() > .03; if (!site.sound.air) { this.burst(this.brown, 'lowpass', 140, .7, .75 * k, .008, .13); this.burst(this.white, 'lowpass', 330, .5, .05 * k, .004, .07); return }
       if (wet) { this.burst(this.white, 'bandpass', 900 + Math.random() * 500, .5, .34 * k, .02, .26); this.burst(this.brown, 'lowpass', 300, .5, .4 * k, .01, .16); return }

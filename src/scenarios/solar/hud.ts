@@ -20,7 +20,7 @@ export class Hud {
   private tags = new Map<BodyView, HTMLButtonElement>(); private stars: { e: HTMLElement; dir: Vector3 }[] = []
   private date = el('strong'); private rate = el('span'); private speed = el('strong'); private where = el('span')
   private pause = this.button('Pausar', () => this.s.togglePause()); private orbitBtn = this.button('Orbitar', () => this.s.orbit())
-  private power = el('input'); private powerBox!: HTMLElement; private jump = this.button('Saltar', () => this.s.landing.jump()); private stone = this.button('Tomar piedra', () => {}); private trial = this.button('Martillo y pluma', () => this.s.landing.toss?.experiment()); private side = el('div', 'side'); private flying = el('p', 'flying'); private tourBar = el('div', 'tour'); private snd!: HTMLButtonElement; private note = el('p', 'note'); private noteT = 0; private tick = -1e9
+  private power = el('input'); private powerBox!: HTMLElement; private jump = this.button('Saltar', () => this.s.landing.jump()); private stone = this.button('Tomar piedra', () => {}); private trial = this.button('Martillo y pluma', () => this.s.landing.toss?.experiment()); private heli = this.button('Pilotar Ingenuity', () => this.s.landing.pilot()); private rise = this.hold('Subir', 1); private sink = this.hold('Bajar', -1); private view = this.button('Ver desde el suelo', () => this.s.landing.camera()); private side = el('div', 'side'); private flying = el('p', 'flying'); private tourBar = el('div', 'tour'); private snd!: HTMLButtonElement; private note = el('p', 'note'); private noteT = 0; private tick = -1e9
 
   constructor(private s: SolarScenario) {
     const top = el('header'), menu = el('details', 'menu')
@@ -41,7 +41,7 @@ export class Hud {
     for (const [t, f] of [['Próximo eclipse de Sol', () => s.eclipse('solar')], ['Próximo eclipse de Luna', () => s.eclipse('lunar')], ['Volver a la fecha actual', () => s.now()]] as [string, () => void][]) evBox.append(this.button(t, () => { ev.open = false; f() }))
     ev.append(evBox)
     const help = el('details', 'menu'); help.append(el('summary', '', 'Controles')); const h = el('div', 'pop keys')
-    for (const [k, t] of [['Arrastrar', 'mirar alrededor'], ['W A S D', 'avanzar y desplazarse'], ['R F', 'subir y bajar'], ['Q E', 'inclinar la nave'], ['Rueda', 'potencia de los motores'], ['Espacio', 'impulso ×4'], ['0 a 9', 'viajar al Sol o a un planeta'], ['O', 'entrar en órbita'], [', y .', 'ritmo del tiempo'], ['P', 'pausar'], ['L', 'aterrizar o despegar'], ['M', 'activar o silenciar el sonido'], ['E', 'tomar una piedra; mantén y suelta para lanzarla'], ['T', 'soltar un martillo y una pluma'], ['H', 'ocultar la interfaz']]) { const r = el('div'); r.append(el('kbd', '', k), el('span', '', t)); h.append(r) }
+    for (const [k, t] of [['Arrastrar', 'mirar alrededor'], ['W A S D', 'avanzar y desplazarse'], ['R F', 'subir y bajar'], ['Q E', 'inclinar la nave'], ['Rueda', 'potencia de los motores'], ['Espacio', 'impulso ×4'], ['0 a 9', 'viajar al Sol o a un planeta'], ['O', 'entrar en órbita'], [', y .', 'ritmo del tiempo'], ['P', 'pausar'], ['L', 'aterrizar o despegar'], ['M', 'activar o silenciar el sonido'], ['E', 'tomar una piedra; mantén y suelta para lanzarla'], ['T', 'soltar un martillo y una pluma'], ['I', 'pilotar el Ingenuity, en Jezero'], ['Espacio F', 'subir y bajar el helicóptero'], ['C', 'cambiar la vista del helicóptero'], ['H', 'ocultar la interfaz']]) { const r = el('div'); r.append(el('kbd', '', k), el('span', '', t)); h.append(r) }
     h.append(el('p', '', 'En tierra: W A S D para caminar, Mayús para correr y Espacio para saltar.'))
     h.append(el('p', '', 'En el teléfono: un dedo para mirar o el giroscopio para hacerlo moviendo el equipo, dos dedos para ajustar la potencia y la palanca para avanzar. En visor VR: palanca izquierda para volar, derecha para girar y subir, gatillo para elegir.'))
     const cr = el('p', '', 'Fuentes: ')
@@ -64,10 +64,16 @@ export class Hud {
 
     this.note.setAttribute('role', 'status')
     this.root.append(this.labels, top, this.dests, this.card, this.tourBar, this.note, foot, this.stick(), this.flying); this.jump.classList.add('jump'); this.jump.hidden = this.stone.hidden = this.trial.hidden = true; this.throwing(); this.flying.setAttribute('aria-hidden', 'true')
-    this.side.append(this.jump, this.stone, this.trial); if (Gyro.supported) this.side.append(this.gyro()); this.root.append(this.side); s.ctx.ui.append(this.root)
+    for (const b of [this.heli, this.rise, this.sink, this.view]) b.hidden = true; this.rise.classList.add('stone', 'rise'); this.sink.classList.add('stone', 'sink'); this.side.append(this.jump, this.sink, this.rise, this.stone, this.trial, this.view, this.heli); if (Gyro.supported) this.side.append(this.gyro()); this.root.append(this.side); s.ctx.ui.append(this.root)
     for (const b of s.bodies) { const t = el('button', 'tag' + (b.data.parent ? ' minor' : ''), b.data.name); t.tabIndex = -1; t.style.setProperty('--c', b.data.color); t.onclick = () => s.select(b); this.tags.set(b, t); this.labels.append(t) }
     for (const c of s.constellationDirs()) { const e = el('i', 'con', c.name); this.stars.push({ e, dir: c.dir }); this.labels.append(e) }
     this.sync()
+  }
+  /** Botón que actúa mientras se mantiene presionado. */
+  private hold(t: string, v: number) {
+    const b = this.button(t, () => {}), off = () => { if (this.s.ctx.input.touchLift === v) this.s.ctx.input.touchLift = 0; b.classList.remove('on') }
+    b.onpointerdown = e => { b.setPointerCapture(e.pointerId); this.s.ctx.input.touchLift = v; b.classList.add('on') }; b.onpointerup = b.onpointercancel = off; b.oncontextmenu = e => e.preventDefault()
+    b.onkeydown = e => { if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); this.s.ctx.input.touchLift = v } }; b.onkeyup = off; b.onblur = off; return b
   }
   private button(t: string, f: () => void) { const b = el('button', '', t); b.type = 'button'; b.onclick = f; return b }
 
@@ -140,7 +146,7 @@ export class Hud {
   toggleUi() { this.root.classList.toggle('clean'); if (this.root.classList.contains('clean')) this.notice('Interfaz oculta. Presiona H para mostrarla.') }
   sync() {
     const s = this.s; this.pause.textContent = s.paused ? 'Continuar' : 'Pausar'; this.orbitBtn.textContent = s.flight.mode === 'órbita' ? 'Salir de la órbita' : 'Orbitar'; this.orbitBtn.classList.toggle('on', s.flight.mode === 'órbita')
-    const on = s.landing.active; this.orbitBtn.hidden = this.powerBox.hidden = on; this.jump.hidden = !s.landing.landed; const q = s.landing.toss; this.stone.hidden = this.trial.hidden = !q; this.stone.textContent = q?.held ? 'Lanzar' : 'Tomar piedra'; this.trial.disabled = !!q?.dropping; this.root.classList.toggle('tierra', on)
+    const on = s.landing.active; this.orbitBtn.hidden = this.powerBox.hidden = on; const q = s.landing.toss, h = s.landing.heli, fly = s.landing.piloting; this.jump.hidden = !s.landing.landed || fly; this.heli.hidden = !h; this.heli.textContent = fly ? 'Dejar el mando' : 'Pilotar Ingenuity'; this.root.classList.toggle('piloto', fly); this.rise.hidden = this.sink.hidden = this.view.hidden = !fly; this.view.textContent = h?.close ? 'Ver desde el suelo' : 'Ver de cerca'; this.stone.hidden = this.trial.hidden = !q; this.stone.textContent = q?.held ? 'Lanzar' : 'Tomar piedra'; this.trial.disabled = !!q?.dropping; this.root.classList.toggle('tierra', on)
     this.tourBar.replaceChildren(); if (s.tour) this.tourBar.append(el('span', '', `Recorrido: ${s.tour.i + 1} de ${TOUR.length}`), this.button('Siguiente', () => s.nextStop()), this.button('Terminar', () => s.endTour()))
   }
 
@@ -149,13 +155,13 @@ export class Hud {
     const s = this.s, f = s.flight
     if (f.mode !== this.lastMode) { this.lastMode = f.mode; this.sync() }
     if (this.note.textContent && performance.now() > this.noteT) this.note.textContent = ''
-    const q = s.landing.toss; this.stone.style.setProperty('--p', String(q?.power ?? 0)); if (this.flying.textContent !== (q?.live ?? '')) { if (!this.flying.textContent) this.note.textContent = ''; this.flying.textContent = q?.live ?? '' }
+    const q = s.landing.toss, fly = s.landing.piloting ? s.landing.heli!.flight.live : ''; this.stone.style.setProperty('--p', String(q?.power ?? 0)); const live = fly || (q?.live ?? ''); if (this.flying.textContent !== live) { if (!this.flying.textContent && !fly) this.note.textContent = ''; this.flying.textContent = live }
     if (performance.now() - this.tick > 110) {
       this.tick = performance.now()
       this.date.textContent = `${dateText(s.time)}, ${timeText(s.time)}`
       this.rate.textContent = s.paused ? 'En pausa' : s.live ? 'Fecha y hora actuales' : cap(rateName(s.rateIndex))
       this.speed.textContent = f.mode === 'viaje' ? `${velocity(f.speed)} hacia ${f.target!.data.name}` : velocity(f.speed)
-      const L = s.landing; if (L.active) { this.speed.textContent = L.landed ? 'A pie' : L.status; this.where.textContent = L.landed ? `Salto de ${num(3.645 / (L.body!.data.gm / L.body!.data.R ** 2 * 1000), 1)} m de altura` : L.phase === 'espera' ? L.body!.data.name : `${distance(Math.max(0, L.alt / 1000))} de altura` }
+      const L = s.landing; if (L.active) { this.speed.textContent = L.piloting ? 'Al mando' : L.landed ? 'A pie' : L.status; this.where.textContent = L.piloting ? 'Helicóptero Ingenuity' : L.landed ? `Salto de ${num(3.645 / (L.body!.data.gm / L.body!.data.R ** 2 * 1000), 1)} m de altura` : L.phase === 'espera' ? L.body!.data.name : `${distance(Math.max(0, L.alt / 1000))} de altura` }
       else { const n = f.nearest(); this.where.textContent = f.mode === 'órbita' ? `Órbita ${f.frame.data.name === 'Sol' ? 'al Sol' : 'a ' + art(f.frame.data.name)}: ${duration(f.orbitPeriod())} por vuelta` + (s.rate === 1 ? '. Acelera el tiempo con +' : '') : f.speed > 299792 ? 'Más rápido que la luz: licencia de navegación' : n.dist < n.body.data.R * 4 ? `${distance(n.dist)} sobre ${art(n.body.data.name)}` : `A ${distance(n.dist)} ${n.body.data.name === 'Sol' ? 'del Sol' : 'de ' + art(n.body.data.name)}` }
       if (document.activeElement !== this.power) this.power.value = String(s.ctx.input.throttle)
       for (const [e, v] of this.live) e.textContent = v()

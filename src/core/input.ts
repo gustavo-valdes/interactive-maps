@@ -11,6 +11,8 @@ export class Input {
   /** Giro pendiente (radianes): x cabeceo, y guiñada, z alabeo. */
   look = new Vector3()
   boost = false; run = false
+  /** Subir (+1) o bajar (−1) un vehículo en tierra. */
+  lift = 0; touchLift = 0
   throttle = 0.5
   /** Pulsación breve en pantalla, en coordenadas normalizadas. */
   onTap: (ndc: Vector2) => void = () => {}
@@ -98,6 +100,7 @@ export class Input {
   update(dt: number) {
     const k = (a: string, b: string) => (this.keys.has(a) ? 1 : 0) - (this.keys.has(b) ? 1 : 0)
     this.move.set(k('KeyD', 'KeyA') + this.touchMove.x, k('KeyR', 'KeyF'), k('KeyS', 'KeyW') + this.touchMove.y)
+    this.lift = Math.max(-1, Math.min(1, k('KeyR', 'KeyF') + (this.keys.has('Space') ? 1 : 0) + this.touchLift))
     this.look.z += k('KeyQ', 'KeyE') * dt * .9
     this.look.y += k('ArrowLeft', 'ArrowRight') * dt * .9
     this.look.x += k('ArrowUp', 'ArrowDown') * dt * .7
@@ -115,7 +118,7 @@ export class Input {
       const ax = g.axes, x = dead(ax[2] ?? ax[0] ?? 0), y = dead(ax[3] ?? ax[1] ?? 0)
       if (h.source.handedness === 'left') this.move.add(new Vector3(x, 0, y).applyQuaternion(head))
       else {
-        this.move.y -= y
+        this.move.y -= y; this.lift -= y
         // Giro por pasos de 30°: evita la rotación continua, principal causa de mareo
         if (Math.abs(x) > .7 && !this.snapped) { this.look.y -= Math.sign(x) * Math.PI / 6; this.snapped = true }
         if (Math.abs(x) < .3) this.snapped = false

@@ -58,7 +58,7 @@ export class Toss {
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(this.pp, 3)); g.setAttribute('aC', new BufferAttribute(this.pc, 4)); g.setAttribute('aS', new BufferAttribute(this.ps, 2))
     for (let i = 0; i < N; i++) this.pv.push({ v: new Vector3(), life: 0, ttl: 1, a: 0, k: 0, r: 0 })
     this.pts = new Points(g, new ShaderMaterial({ uniforms: Object.assign({ uH: this.H }, h.u), transparent: true, depthWrite: false,
-      vertexShader: '#include <common>\n#include <logdepthbuf_pars_vertex>\nattribute vec4 aC; attribute vec2 aS; varying vec4 vC; varying float vA; uniform float uH;\nvoid main(){ vC = aC; vA = aS.y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); gl_PointSize = aS.y > 0. ? clamp(aS.x*projectionMatrix[1][1]*uH*.5/gl_Position.w, 1.5, 160.) : 0.;\n#include <logdepthbuf_vertex>\n}',
+      vertexShader: '#include <common>\n#include <logdepthbuf_pars_vertex>\nattribute vec4 aC; attribute vec2 aS; varying vec4 vC; varying float vA; uniform float uH;\nvoid main(){ vC = aC; vA = aS.y; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.); gl_PointSize = aS.y > 0. ? clamp(aS.x*projectionMatrix[1][1]*uH*.5/gl_Position.w, 1.5, 160.) : 0.;\n#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\n vFragDepth = max(1.02, vFragDepth - 2.5*aS.x);\n#endif\n}',
       fragmentShader: `#include <common>\n#include <logdepthbuf_pars_fragment>\n${SKY_GLSL}\nvarying vec4 vC; varying float vA; uniform vec3 uSunC, uAmbC;\nvoid main(){\n#include <logdepthbuf_fragment>\n vec2 q = gl_PointCoord*2.-1.; float r = dot(q, q); if (r > 1. || vA <= 0.) discard; vec3 c = vC.rgb*mix((uSunC*max(uSunL.y+.12, 0.)+uAmbC)*.3183, vec3(1.), vC.a); gl_FragColor = vec4(tone(c), vA*(1.-r)*(1.-r*.4)); }` })); this.pts.frustumCulled = false; this.pts.renderOrder = 10; this.pts.visible = false
     const tg = new BufferGeometry(); tg.setAttribute('position', new BufferAttribute(this.trail, 3)); this.line = new Line(tg, new LineBasicMaterial({ color: 0xffb39e, transparent: true, depthWrite: false })); this.dots = new Points(tg, new PointsMaterial({ color: 0xffd9cc, size: 3.4, sizeAttenuation: false, transparent: true, depthWrite: false }))
     for (const o of [this.line, this.dots]) { o.frustumCulled = false; o.renderOrder = 11; o.visible = false }
@@ -208,6 +208,10 @@ export class Toss {
   private puff(p: Vector3, v: number, n: number) {
     if (v < .6) return; const c = this.h.site.ground!.rocks.color, s = Math.min(1, v / 10), air = this.rho > .3
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, o = .25 + Math.random() * .9, w = v * (.10 + .28 * Math.random()); this.emit(p, new Vector3(Math.cos(a) * w * o, w * (.5 + Math.random()), Math.sin(a) * w * o), (.025 + .07 * Math.random()) * (.6 + s) * (air ? 1.6 : 1), .30 + .3 * Math.random(), air ? .7 + Math.random() * 1.1 : Math.min(14, 2.4 * w / this.h.g + .4), [c[0] * 1.25, c[1] * 1.2, c[2] * 1.15], 0, air ? 2.2 : 0) }
+  }
+  /** Polvo que levanta el aire de los rotores. */
+  wash(p: Vector3, k: number) {
+    const c = this.h.site.ground!.rocks.color; for (let i = 0; i < 9; i++) { if (Math.random() > k) continue; const a = Math.random() * 6.283, r = .35 + Math.random() * .7, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, w = 1.6 + Math.random() * 2.2; this.emit(new Vector3(x, this.h.height(x, z) + .06, z), new Vector3(Math.cos(a) * w, .25 + Math.random() * .5, Math.sin(a) * w), .22 + .30 * Math.random(), .10 + .12 * Math.random(), 1.1 + Math.random() * 1.3, [c[0] * 3.2, c[1] * 3.3, c[2] * 3.4], 0, 1.3) }
   }
   private splash(p: Vector3, v: number) {
     const w = this.h.site.water!.kind, hot = w === 'lava', n = hot ? 44 : 70, k = Math.min(v, 14)

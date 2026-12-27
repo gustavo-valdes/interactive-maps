@@ -221,6 +221,14 @@ export class Terrain {
   }
   private mat(rock: boolean, plant = false) { const m = groundMaterial(this.g.kind, this.u, this.air, rock, plant, this.wet, this.g.c); this.mats.push(m); return m }
 
+  private levels: { s: number; m: number }[] = []
+  /** Altura de la malla dibujada: lejos del punto de llegada sus celdas son más anchas y difiere de `height`. */
+  surface(x: number, z: number) {
+    const r = Math.max(Math.abs(x), Math.abs(z)), l = this.levels.find(q => r <= q.s * q.m); if (!l || l === this.levels[0]) return this.height(x, z)
+    const s = l.s, i = Math.floor(x / s), j = Math.floor(z / s), u = x / s - i, v = z / s - j, h = (a: number, b: number) => this.height((i + a) * s, (j + b) * s), b = h(1, 0), c = h(0, 1)
+    if ((i + j) & 1) { if (u + v < 1) { const a = h(0, 0); return a + (b - a) * u + (c - a) * v } const d = h(1, 1); return d + (c - d) * (1 - u) + (b - d) * (1 - v) }
+    const a = h(0, 0), d = h(1, 1); return u > v ? a + (b - a) * u + (d - b) * v : a + (d - c) * u + (c - a) * v
+  }
   /** Altura del suelo en metros; x hacia el este, z hacia el sur. */
   height(x: number, z: number) {
     const r = Math.max(Math.abs(x), Math.abs(z)), Ln = this.near.m.L, w = 1 - smooth(Ln * .74, Ln * .97, r), Lf = this.far.m.L; let h = 0
@@ -256,7 +264,7 @@ export class Terrain {
   /** Malla de anillos concéntricos: celdas de menos de un metro bajo los pies y de kilómetros en el horizonte. */
   private async build(progress: (f: number) => void) {
     const m0 = this.mobile ? 128 : 212, s0 = this.mobile ? 1.15 : .72, m1 = this.mobile ? 60 : 96, levels: { s: number; m: number; hole: number }[] = [{ s: s0, m: m0, hole: 0 }]
-    let W = m0 * s0; while (W < 160000) { levels.push({ s: 2 * W / m1, m: m1, hole: m1 / 2 }); W *= 2 }
+    let W = m0 * s0; while (W < 160000) { levels.push({ s: 2 * W / m1, m: m1, hole: m1 / 2 }); W *= 2 } this.levels = levels
     const pos: number[] = [], nor: number[] = [], idx: number[] = []; let t = performance.now()
     for (let l = 0; l < levels.length; l++) {
       const { s, m, hole } = levels[l], n = 2 * m + 3, H = new Float32Array(n * n), id = new Int32Array(n * n).fill(-1), next = levels[l + 1]
