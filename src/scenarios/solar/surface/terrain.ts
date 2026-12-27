@@ -204,7 +204,7 @@ export function groundMaterial(kind: Ground['kind'], u: Record<string, IUniform>
 export interface Pebble { x: number; y: number; z: number; s: number; gone: boolean; take(): void }
 export class Terrain {
   pebbles: Pebble[] = []
-  group = new Group(); rocks: { x: number; z: number; r: number }[] = []
+  group = new Group(); rocks: { x: number; z: number; r: number; h?: number }[] = []
   private tex: Texture[] = []; private near!: HeightMap; private far!: HeightMap; private shade: Shade[] = []; private mats: MeshLambertMaterial[] = []; river: River | null = null
   constructor(private g: Ground, private R: number, private u: Record<string, IUniform>, private air: boolean, private mobile: boolean, private wet = false) {}
 
@@ -300,7 +300,7 @@ export class Terrain {
       if (clear.some(k => Math.hypot(k[0] - x, k[1] - z) < k[2] + s) || noise(x / 17, z / 17) < -.12 + .3 * r() - .15) continue
       if (this.river) { const q = this.river.at(x, z).sd; if (q > (this.g.kind === 'io' ? -1.6 : .35 + s * 1.2) || q < -34 && this.g.kind === 'patagonia' && r() < .72) continue }
       q.setFromAxisAngle(up, r() * 6.2832).multiply(e.setFromAxisAngle(O.set(r() - .5, 0, r() - .5).normalize(), r() * .5)); S.set(s * (.75 + .5 * r()), s * c.flat * (.7 + .6 * r()), s * (.75 + .5 * r()))
-      list[s > .45 ? 3 : i % 3].push(M.clone().compose(O.set(x, y + S.y * .22, z), q, S)); if (s > .4) this.rocks.push({ x, z, r: s * .55 }); if (s < .3) small.push({ k: i % 3, j: list[i % 3].length - 1, p: { x, y: y + S.y * .22, z, s, gone: false, take() {} } })
+      list[s > .45 ? 3 : i % 3].push(M.clone().compose(O.set(x, y + S.y * .22, z), q, S)); if (s > .4) this.rocks.push({ x, z, r: s * .55, h: S.y * .7 }); if (s < .3) small.push({ k: i % 3, j: list[i % 3].length - 1, p: { x, y: y + S.y * .22, z, s, gone: false, take() {} } })
     }
     kinds.forEach((g, i) => { const m = new InstancedMesh(g, mat, list[i].length); list[i].forEach((k, j) => m.setMatrixAt(j, k)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m)
       for (const o of small) if (o.k === i) o.p.take = () => { o.p.gone = true; m.setMatrixAt(o.j, M.makeScale(0, 0, 0)); m.instanceMatrix.needsUpdate = true }

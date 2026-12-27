@@ -82,7 +82,7 @@ input[type=date]::-webkit-calendar-picker-indicator{margin:0;opacity:.9;cursor:p
 .tour{position:absolute;left:50%;top:max(16px,env(safe-area-inset-top,0px));transform:translateX(-50%);display:flex;gap:8px;align-items:center}
 .tour span{padding:0 8px;text-shadow:0 0 6px #000}
 .note{position:absolute;left:calc(50% - 90px);top:72px;transform:translateX(-50%);margin:0;max-width:min(520px,90vw);text-align:center;background:var(--pane);padding:10px 16px;border-radius:9px}
-.note:empty{display:none}
+.hud .note{pointer-events:none;z-index:2}.note:empty{display:none}
 .stick{display:none;position:absolute;left:22px;bottom:178px;width:112px;height:112px;border-radius:50%;border:1px solid var(--line);background:rgba(243,239,232,.07);touch-action:none}
 .stick div{position:absolute;inset:32px;border-radius:50%;background:rgba(243,239,232,.5)}
 .hud .side{pointer-events:none}.side{position:absolute;right:var(--g);bottom:178px;z-index:1;display:flex;flex-direction:column-reverse;align-items:stretch;gap:9px}.side button{background:var(--pane);pointer-events:auto}.side .gyro.on{background:var(--ink)}
@@ -110,7 +110,7 @@ input[type=date]::-webkit-calendar-picker-indicator{margin:0;opacity:.9;cursor:p
   .card .body{display:none;grid-column:1/-1}.card.open .body{display:block}
   .hud footer{flex-direction:column;align-items:stretch;gap:9px}
   .clock,.engine{justify-content:space-between}.engine .read{text-align:left;order:0}.read strong{font-size:14px}.read span{font-size:13px}.clock .read{text-align:right}
-  .stick{bottom:272px}.side{bottom:272px}.note{left:50%;top:68px;width:max-content}
+  .stick{bottom:272px}.side{bottom:260px;gap:6px}.side button{min-height:40px}.note{left:50%;top:68px;width:max-content}
   .power input{width:74px}
   .card.open~.stick,.card.open~.side,.card.open~.flying{display:none}
 }
@@ -120,11 +120,11 @@ input[type=date]::-webkit-calendar-picker-indicator{margin:0;opacity:.9;cursor:p
   .card{left:auto;width:320px;bottom:76px;max-height:calc(100% - 150px)}.card .kind{display:none}
   .stick{bottom:84px;width:104px;height:104px}.stick div{inset:30px}
   .flying{left:auto;right:var(--g);top:76px;transform:none}
-  .side{right:auto;left:140px;bottom:84px;flex-flow:row wrap;max-width:calc(100vw - 490px);gap:7px}.side button{min-height:40px;padding:0 10px;font-size:14px}
+  .side{right:auto;left:140px;bottom:80px;flex-flow:row wrap;max-width:calc(100vw - 490px);gap:6px}.side button{min-height:40px;padding:0 10px;font-size:14px}
   .note{left:var(--g);transform:none;max-width:calc(100vw - 390px);font-size:14px}
   #intro{padding-bottom:20px}#intro h1{font-size:52px}#intro p{margin:8px 0 14px}#nota-vr{margin-top:10px!important}
 }
-/* Al mando del helicóptero, en pantallas chicas solo quedan los controles */
+/* Al mando de un vehículo, en pantallas chicas solo quedan los controles */
 @media (max-width:860px),(max-height:500px){
   .piloto .card,.piloto footer{display:none}
   .piloto .side{left:var(--g);right:var(--g);bottom:max(14px,env(safe-area-inset-bottom,0px));flex-flow:row nowrap;max-width:none;gap:7px}.piloto .side button{flex:1 1 auto;padding:0 6px;font-size:14px}

@@ -95,6 +95,17 @@ export class Sound {
     const h = this.hum, a = k * k / (1 + d * .16), hz = HUM * Math.max(.12, k); h.o.forEach((o, i) => o.frequency.setTargetAtTime(hz * [1, 1.012, 2][i], t, .08)); h.f.frequency.setTargetAtTime(180 + 620 * k / (1 + d * .03) + 160 * load, t, .1); h.g.gain.setTargetAtTime(.30 * a, t, .1); h.p.pan.setTargetAtTime(clamp(pan, -1, 1), t, .1); this.set(h.air, .10 * a * (1 + .5 * load), pan, .1)
   }
 
+  private engine: { o: OscillatorNode[]; f: BiquadFilterNode; g: GainNode; p: StereoPannerNode; bus: GainNode; grit: Loop } | null = null
+  /** Motores eléctricos del rover y ruedas sobre el suelo. Sin aire solo llega, apagado, lo que transmite el chasis. */
+  motor(k: number, load: number, d: number, pan: number, air: boolean, kind: Ground['kind'] | 'plataforma') {
+    if (this.engine && (this.engine.bus !== this.bus || k <= 0)) { const e = this.engine, t = this.ctx!.currentTime; this.engine = null; e.g.gain.setTargetAtTime(0, t, .08); e.o.forEach(o => o.stop(t + .7)); e.grit.g.gain.setTargetAtTime(0, t, .08); e.grit.src.stop(t + .7) }
+    if (!this.awake || k <= 0) return; const c = this.ctx!, t = c.currentTime
+    if (!this.engine) { const f = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner(); f.type = 'lowpass'; f.Q.value = 1.2; g.gain.value = 0; f.connect(g).connect(p).connect(this.bus!); const o = [1, 1.5, 3.01].map((_, i) => { const q = c.createOscillator(), v = c.createGain(); q.type = i ? 'triangle' : 'sawtooth'; v.gain.value = [.30, .45, .30][i]; q.connect(v).connect(f); q.start(); return q }); this.engine = { o, f, g, p, bus: this.bus!, grit: this.loop(this.white, 'bandpass', 700, .6) } }
+    const e = this.engine, thin = this.site?.sound.air ?? 0, a = (thin ? Math.min(1, .45 + thin) : .4) / (1 + d * .06), hz = 58 + 330 * k, cut = thin ? thin < .1 ? 900 : 2600 : 210, [tone, , vol] = STEP[kind]
+    e.o.forEach((o, i) => o.frequency.setTargetAtTime(hz * [1, 1.5, 3.01][i], t, .12)); e.f.frequency.setTargetAtTime(Math.min(cut, 260 + 1500 * k + 500 * load), t, .1); e.g.gain.setTargetAtTime(a * (.05 + .13 * load + .10 * Math.min(1, k * 2)), t, .12); e.p.pan.setTargetAtTime(clamp(pan, -1, 1), t, .1)
+    this.set(e.grit, air ? 0 : a * vol * 1.5 * Math.min(1, k * 2.4) * (.75 + .5 * Math.random()), pan, .09, thin ? tone * (.6 + k) : 170)
+  }
+
   /** Acerca el sonido del cauce al oído: suma la corriente cercana ponderada por velocidad, espuma y distancia. */
   private listen(L: Landing, yaw: number) {
     const v = L.river!, e = L.eye; let g = 0, sx = 0, sz = 0
@@ -130,16 +141,16 @@ export class Sound {
     }
     // Respiración dentro del traje
     if (this.breath) { this.phase = (this.phase + dt / 4.6) % 1; const x = this.phase, inn = x < .36 ? Math.sin(x / .36 * Math.PI) : 0, out = x > .46 && x < .9 ? Math.sin((x - .46) / .44 * Math.PI) : 0; this.set(this.breath, inn * .12 + out * .16, 0, .05, inn ? 880 : 560); this.set(this.suit, .08, 0, .5) }
-    this.steps(L, site)
+    this.steps(L, site, dt)
   }
-  private steps(L: Landing, site: Site) {
-    const e = L.eye, d = Math.hypot(e.x - this.last.x, e.z - this.last.z); this.last.x = e.x; this.last.z = e.z; if (!L.landed || L.piloting) { this.walked = 0; this.flying = false; return }
+  private steps(L: Landing, site: Site, dt: number) {
+    const e = L.eye, d = Math.hypot(e.x - this.last.x, e.z - this.last.z); this.last.x = e.x; this.last.z = e.z; if (!L.landed || L.busy) { this.walked = 0; this.flying = false; return }
     const [f, len, vol] = STEP[site.ground?.kind ?? 'plataforma'], hit = (k: number) => {
       const wet = L.river && L.depth() > .03; if (!site.sound.air) { this.burst(this.brown, 'lowpass', 140, .7, .75 * k, .008, .13); this.burst(this.white, 'lowpass', 330, .5, .05 * k, .004, .07); return }
       if (wet) { this.burst(this.white, 'bandpass', 900 + Math.random() * 500, .5, .34 * k, .02, .26); this.burst(this.brown, 'lowpass', 300, .5, .4 * k, .01, .16); return }
       this.burst(this.white, 'bandpass', f * (.8 + Math.random() * .4), .8, vol * .8 * k, .006, len); this.burst(this.white, 'bandpass', f * 1.7, 1, vol * .3 * k, .004, len * .6, 0, .035); this.burst(this.brown, 'lowpass', 160, .6, vol * k, .006, .09)
     }
     if (L.airborne) { this.flying = true; return } if (this.flying) { this.flying = false; hit(1.5); return }
-    if (d > 3) return; this.walked += d; if (this.walked > (d / .016 > 5 ? 1.25 : .78)) { this.walked = 0; hit(.8 + Math.random() * .4) }
+    if (d > 5) return; this.walked += d; if (this.walked > clamp(d / Math.max(dt, .001) / 1.8, .78, 4.8)) { this.walked = 0; hit(.8 + Math.random() * .4) }
   }
 }

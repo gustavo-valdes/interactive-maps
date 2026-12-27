@@ -1,4 +1,5 @@
 import { BoxGeometry, BufferAttribute, BufferGeometry, CapsuleGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group, Mesh, MeshPhongMaterial, SphereGeometry, TorusGeometry, type IUniform } from 'three'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { BASE } from './terrain'
 import { SKY_GLSL } from './skylight'
 
@@ -47,16 +48,17 @@ export function venera(u: Record<string, IUniform>) {
   return o
 }
 
-export const DECK = 8
+export const DECK = 30
 /** Plataforma de observación para los planetas sin suelo. */
 export function platform(u: Record<string, IUniform>) {
   const o = new Group(), mat = (c: number, s = 30) => material(u, true, { color: c, shininess: s, specular: 0x333333, side: DoubleSide })
   const deck = mat(0x8b8f8d), rim = mat(0x45494b), rail = mat(0xc4c7c4, 60), add = (g: BufferGeometry, m: MeshPhongMaterial, x = 0, y = 0, z = 0) => { const e = new Mesh(g, m); e.position.set(x, y, z); e.castShadow = e.receiveShadow = true; o.add(e); return e }
-  add(new CylinderGeometry(DECK + .5, DECK + .5, .16, 96), deck, 0, -.08); add(new CylinderGeometry(DECK + .55, DECK - 1.6, .9, 96, 1, true), rim, 0, -.6); add(new CylinderGeometry(DECK - 1.6, 1.5, 2.4, 64), rim, 0, -2.25)
-  for (const r of [2.6, 5.3]) add(new TorusGeometry(r, .025, 4, 96), rim, 0, .002).rotation.x = Math.PI / 2
-  for (let i = 0; i < 12; i++) { const s = add(new BoxGeometry(DECK - .2, .02, .035), rim, 0, .002); s.geometry.translate((DECK - .2) / 2, 0, 0); s.rotation.y = i / 12 * Math.PI * 2 }
-  for (const [y, r] of [[1.08, .035], [.72, .014], [.40, .014]]) add(new TorusGeometry(DECK + .32, r, 8, 120), rail, 0, y).rotation.x = Math.PI / 2
-  for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2; add(new CylinderGeometry(.022, .022, 1.08, 6), rail, Math.cos(a) * (DECK + .32), .54, Math.sin(a) * (DECK + .32)) }
+  add(new CylinderGeometry(DECK + .5, DECK + .5, .16, 240), deck, 0, -.08); add(new CylinderGeometry(DECK + .55, DECK - 1.6, .9, 240, 1, true), rim, 0, -.6); add(new CylinderGeometry(DECK - 1.6, 1.5, 2.4, 64), rim, 0, -2.25)
+  // Juntas entre las planchas del piso
+  const flat = (r: number) => new TorusGeometry(r, .025, 4, 160).rotateX(Math.PI / 2).toNonIndexed(), line = (a: number, r0: number, r1: number) => new BoxGeometry(r1 - r0, .02, .035).translate((r0 + r1) / 2, 0, 0).rotateY(a).toNonIndexed()
+  add(mergeGeometries([...[2.6, 5.3, 10, 15, 20, 25].map(flat), ...Array.from({ length: 12 }, (_, i) => line(i / 12 * 2 * Math.PI, 0, DECK - .2)), ...Array.from({ length: 12 }, (_, i) => line((i + .5) / 12 * 2 * Math.PI, 10, DECK - .2)), ...Array.from({ length: 24 }, (_, i) => line((i + .5) / 24 * 2 * Math.PI, 20, DECK - .2))]), rim, 0, .002)
+  for (const [y, r] of [[1.08, .035], [.72, .014], [.40, .014]]) add(new TorusGeometry(DECK + .32, r, 8, 300), rail, 0, y).rotation.x = Math.PI / 2
+  add(mergeGeometries(Array.from({ length: 150 }, (_, i) => { const a = i / 150 * Math.PI * 2; return new CylinderGeometry(.022, .022, 1.08, 6).translate(Math.cos(a) * (DECK + .32), .54, Math.sin(a) * (DECK + .32)) })), rail)
   for (let i = 0; i < 4; i++) { const a = (i + .5) / 4 * Math.PI * 2, b = add(new CapsuleGeometry(.95, 3, 6, 20), mat(0x8d918f, 50), Math.cos(a) * (DECK - 2.2), -2.7, Math.sin(a) * (DECK - 2.2)); b.rotation.set(Math.PI / 2, 0, a) }
   return o
 }

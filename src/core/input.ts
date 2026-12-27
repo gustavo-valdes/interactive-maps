@@ -10,6 +10,8 @@ export class Input {
   move = new Vector3()
   /** Giro pendiente (radianes): x cabeceo, y guiñada, z alabeo. */
   look = new Vector3()
+  /** La misma palanca o teclas, sin girar con la vista: para conducir. */
+  readonly stick = new Vector2()
   boost = false; run = false
   /** Subir (+1) o bajar (−1) un vehículo en tierra. */
   lift = 0; touchLift = 0
@@ -100,6 +102,7 @@ export class Input {
   update(dt: number) {
     const k = (a: string, b: string) => (this.keys.has(a) ? 1 : 0) - (this.keys.has(b) ? 1 : 0)
     this.move.set(k('KeyD', 'KeyA') + this.touchMove.x, k('KeyR', 'KeyF'), k('KeyS', 'KeyW') + this.touchMove.y)
+    this.stick.set(this.move.x, this.move.z)
     this.lift = Math.max(-1, Math.min(1, k('KeyR', 'KeyF') + (this.keys.has('Space') ? 1 : 0) + this.touchLift))
     this.look.z += k('KeyQ', 'KeyE') * dt * .9
     this.look.y += k('ArrowLeft', 'ArrowRight') * dt * .9

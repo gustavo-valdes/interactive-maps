@@ -27,6 +27,7 @@ Cada cambio en `main` se prueba, se compila y se despliega en <https://gustavo-v
 | Caminar, correr, saltar | W A S D, Mayús, Espacio | palanca, botón «Saltar»; con el giroscopio, caminar o marchar en el lugar | palanca izquierda, botón lateral, botón A |
 | Tomar y lanzar una piedra | clic en una piedra o tecla E; arrastrarla hacia arriba y soltar, o mantener E | tocar una piedra o «Tomar piedra»; deslizarla hacia arriba, o mantener «Lanzar» | gatillo; mover el brazo y soltar |
 | Martillo y pluma | botón o tecla T | botón | panel |
+| Conducir el rover (los 15 lugares) | clic en él o tecla V; W acelera, S frena y retrocede, A y D giran, Mayús acelera, Espacio frena, C cambia la vista | tocarlo o «Conducir rover»; palanca | panel o gatillo sobre él; palanca izquierda |
 | Pilotar el Ingenuity (Jezero) | clic en él o tecla I; Espacio o R sube, F baja, W A S D avanza, Mayús acelera, C cambia la vista | tocarlo o «Pilotar Ingenuity»; «Subir», «Bajar» y palanca | panel o gatillo sobre él; palanca derecha sube y baja, izquierda avanza |
 | Sonido | botón del altavoz o tecla M | menú «Capas» | panel, en tierra |
 | Panel | H lo oculta | | botones X, Y o B |
@@ -42,7 +43,7 @@ Cada cambio en `main` se prueba, se compila y se despliega en <https://gustavo-v
 
 ## Lugares de aterrizaje
 
-Se camina dentro de un círculo de 150 m de radio. En los cuatro planetas sin suelo, sobre una plataforma imaginaria de 8 m de radio.
+Se camina a 6,8 m/s y se corre a 15 m/s, dentro de un círculo de 150 m de radio en torno al punto de aterrizaje o al rover. Con el rover se llega hasta 700 m del punto de aterrizaje. En los cuatro planetas sin suelo, ambos se mueven sobre una plataforma imaginaria de 30 m de radio.
 
 | Astro | Lugar | Datos reales | Generado o interpretado |
 | --- | --- | --- | --- |
@@ -69,8 +70,10 @@ Se camina dentro de un círculo de 150 m de radio. En los cuatro planetas sin su
 - El sonido se sintetiza en el navegador y es una interpretación. Cambia con la densidad del aire, la distancia al agua y la dirección de la vista. Donde no hay aire solo se oyen la respiración, los pasos y lo que llega por las botas. En el espacio hay silencio.
 - Las piedras vuelan con la gravedad y el aire de cada lugar, rebotan en el suelo y se hunden en el agua, el metano o la lava. Al caer se compara la distancia con la que alcanzarían en la Tierra (o en la Luna, si se lanzan desde la Tierra) con la misma velocidad inicial sobre terreno plano.
 - El experimento del martillo y la pluma reproduce el del Apolo 15 en los once lugares con suelo. `toss.test.ts` contrasta la caída y los lanzamientos sin aire con la solución exacta.
-- Con el giroscopio activo, el teléfono funciona en tierra como podómetro: cada paso avanza 70 cm hacia donde se mira. El navegador no entrega la posición del equipo, así que caminar hacia atrás o de lado también cuenta como avanzar. Empieza a moverse al segundo paso, para no confundir un golpe con una caminata.
+- Con el giroscopio activo, el teléfono funciona en tierra como podómetro: cada paso avanza 1,4 m, el doble de un paso común, hacia donde se mira. El navegador no entrega la posición del equipo, así que caminar hacia atrás o de lado también cuenta como avanzar. Empieza a moverse al segundo paso, para no confundir un golpe con una caminata.
 - El Ingenuity vuela en Jezero con los máximos que alcanzó el real: 24 m de altura y 10 m/s. Acelera y frena inclinándose, hasta 20°, con la gravedad de Marte: a toda velocidad tarda unos 8 s en detenerse. Se puede alejar hasta 700 m. En realidad virtual se pilota de pie, desde el suelo, para evitar el mareo.
+- El rover reproduce la forma y las medidas del Perseverance: seis ruedas de 52,5 cm, con dirección en las cuatro de los extremos, que le permiten girar en el lugar. La velocidad es una licencia: avanza a 36 km/h, o a 72 km/h con Mayús, y el real alcanza 152 m por hora en suelo plano y duro. Al bajar, la aplicación informa cuánto habría tardado el real en el mismo recorrido.
+- El rover se detiene ante pendientes de más de 35°, líquidos de más de 45 cm de profundidad, la lava y las rocas grandes; pasa por encima de las piedras de hasta 40 cm. El lugar donde espera se elige de forma automática, cerca del punto de aterrizaje.
 - Los truenos de Júpiter y Saturno llegan después del relámpago, con un retardo proporcional a la distancia y un máximo de 15 s.
 - La exposición se adapta a la luz disponible; de noche todo se ve más claro de lo que sería a simple vista.
 - El salto usa la gravedad de cada astro y la misma velocidad inicial en todos (2,7 m/s).
@@ -95,6 +98,7 @@ Máximo observado en cuatro fechas (1900, 2000, 2026 y 2050), según `npm test`:
 - Los coeficientes atmosféricos distintos de los terrestres son valores plausibles, no mediciones.
 - El tamaño y la densidad de las piedras, su rebote y el roce de la pluma son valores estimados. Los lanzamientos no consideran el viento.
 - La rapidez de ascenso y descenso del helicóptero y el tiempo que tardan sus rotores en acelerar son estimados, igual que el polvo que levantan. El vuelo no considera viento, batería ni daños.
+- En los mundos con menos gravedad que la Luna, el rover usa la gravedad lunar (1,6 m/s²); con la real casi no tendría agarre. Su aceleración, su agarre, el sonido de sus motores y el polvo que levanta son estimados. El modelo no se vuelca ni sufre daños, y su presencia fuera de Marte es imaginaria.
 - Los perfiles de viento de los planetas gaseosos son aproximados y las manchas solares son generadas.
 - Las nubes terrestres provienen de una imagen fija; no representan el clima de la fecha.
 - Desde el espacio, el relieve se representa mediante iluminación. Solo hay terreno tridimensional en los lugares de aterrizaje.
@@ -106,9 +110,9 @@ Máximo observado en cuatro fechas (1900, 2000, 2026 y 2050), según `npm test`:
 ```
 src/core/             entrada (teclado, táctil, VR) y contrato de escenarios
 src/scenarios/solar/  efemérides, vuelo, materiales, cielo, anillos, interfaz
-src/scenarios/solar/surface/  aterrizaje: sitios, terreno, ríos, vegetación, cielo, nubes, objetos, lanzamientos y sonido
+src/scenarios/solar/surface/  aterrizaje: sitios, terreno, ríos, vegetación, cielo, nubes, objetos, vehículos, lanzamientos y sonido
 tools/                generación de texturas, terrenos, catálogos y elementos orbitales
-tests/                comparación con JPL Horizons y pruebas de vuelo, giroscopio, pasos y superficie
+tests/                comparación con JPL Horizons y pruebas de vuelo, giroscopio, pasos, rover y superficie
 ```
 
 Para agregar un escenario, implemente la interfaz `Scenario` (`src/core/scenario.ts`) y regístrelo en `SCENARIOS` (`src/main.ts`).

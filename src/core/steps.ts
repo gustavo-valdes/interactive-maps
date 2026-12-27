@@ -1,5 +1,5 @@
-/** Avance por paso, en metros: una caminata tranquila de una persona adulta. */
-export const STEP = .7
+/** Avance por paso, en metros: el doble de una caminata tranquila (unos 70 cm), para recorrer más terreno. */
+export const STEP = 1.4
 const CUT = 3, TURN = 250                                              // Hz; °/s
 /** Amplitud mínima del balanceo vertical, de valle a cresta y ya filtrado (m/s²). */
 const SWING = .8
@@ -34,7 +34,7 @@ export class Steps {
   private add(n: number) { this.count += n; this.due += n * STEP }
   /** Metros que corresponde avanzar en este cuadro, repartidos para que el paso sea continuo. */
   take(dt: number) {
-    const out = Math.min(this.due, Math.min(this.due / .45, 2.6) * dt); this.due -= out
+    const out = Math.min(this.due, Math.min(this.due / .45, 5.2) * dt); this.due -= out
     this.v += out; const d = this.v * (1 - Math.exp(-dt / .22)); this.v -= d; return d
   }
   private still() { this.run = 0; this.bad = true; this.high = false; this.t = 0; this.top = this.low = 0; this.a = this.b = this.mean = 0 }

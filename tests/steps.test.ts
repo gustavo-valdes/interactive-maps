@@ -10,13 +10,13 @@ describe('podómetro', () => {
   it('cuenta los pasos a distintas cadencias, amplitudes y frecuencias de muestreo', () => {
     for (const hz of [1.3, 1.8, 2.4]) for (const amp of [1, 3]) for (const rate of [50, 60, 100]) { const s = new Steps(); feed(s, 20, gait(hz, amp), 30, rate); expect(Math.abs(s.count - 20 * hz), `${hz} Hz ${amp} ${rate}`).toBeLessThan(3) }
   })
-  it('avanza 70 cm por paso y se detiene pronto', () => {
+  it('avanza 1,4 m por paso y se detiene pronto', () => {
     const s = new Steps(), a = feed(s, 20, gait(1.8, 2)), b = feed(s, .8, () => 0); feed(s, 5, () => 0)
     expect(a + b).toBeGreaterThan((s.count - 2) * STEP); let more = 0; for (let i = 0; i < 300; i++) more += s.take(1 / 60); expect(more).toBeLessThan(.01)
   })
   it('el avance es continuo, sin tirones', () => {
     const s = new Steps(), f = gait(1.8, 2), v: number[] = []; for (let i = 0; i < 1200; i++) { s.push(f(i / 60), 30, 1 / 60); const d = s.take(1 / 60); if (i > 300) v.push(d * 60) }
-    expect(Math.min(...v)).toBeGreaterThan(.7); expect(Math.max(...v)).toBeLessThan(2)
+    expect(Math.min(...v)).toBeGreaterThan(1.4); expect(Math.max(...v)).toBeLessThan(4)
   })
   it('quieto, con temblor o un golpe aislado, no avanza', () => {
     for (const f of [gait(1.8, 0), (t: number) => .25 * Math.sin(t * 50), (t: number) => t > 2 && t < 2.15 ? 14 : 0, (t: number) => t > 2 && t < 3 ? 3 * Math.sin((t - 2) * 6.283) : 0]) { const s = new Steps(); expect(feed(s, 10, f)).toBe(0) }

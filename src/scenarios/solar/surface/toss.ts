@@ -36,7 +36,7 @@ export interface Host {
 }
 interface Stone { mesh: Mesh; p: Vector3; v: Vector3; spin: Vector3; state: 'libre' | 'vuelo' | 'quieta'; hit: boolean; t: number; from: Vector3; v0: Vector3; eta: number }
 interface Drop { o: Object3D; p: Vector3; v: Vector3; k: number; t: number; done: number; feather: boolean; ph: number }
-const FAR = 3, N = 320, TR = 160
+const FAR = 3, N = 900, TR = 160
 
 /** Objetos que se toman, se sueltan y se lanzan. Todo se calcula en el marco del lugar (m). */
 export class Toss {
@@ -212,6 +212,18 @@ export class Toss {
   /** Polvo que levanta el aire de los rotores. */
   wash(p: Vector3, k: number) {
     const c = this.h.site.ground!.rocks.color; for (let i = 0; i < 9; i++) { if (Math.random() > k) continue; const a = Math.random() * 6.283, r = .35 + Math.random() * .7, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, w = 1.6 + Math.random() * 2.2; this.emit(new Vector3(x, this.h.height(x, z) + .06, z), new Vector3(Math.cos(a) * w, .25 + Math.random() * .5, Math.sin(a) * w), .22 + .30 * Math.random(), .10 + .12 * Math.random(), 1.1 + Math.random() * 1.3, [c[0] * 3.2, c[1] * 3.3, c[2] * 3.4], 0, 1.3) }
+  }
+  /**
+   * Polvo que lanzan las ruedas; (x, z) es la dirección de avance. Un grano que se suelta a un ángulo q del punto de apoyo lleva
+   * una rapidez v(1 − cos q) hacia adelante y v·sen q hacia arriba. Sin aire sigue una parábola; con aire queda en una nube.
+   */
+  dust(p: Vector3, x: number, z: number, v: number) {
+    const c = this.h.site.ground!.rocks.color, air = this.rho > 1e-3
+    for (let i = 0; i < (air ? 1 : 3); i++) {
+      const q = .15 + Math.random() * .75, k = v * (.25 + .3 * Math.random()), on = k * (1 - Math.cos(q)), up = k * Math.sin(q), side = (Math.random() - .5) * v * .12, a = Math.random() * .3, w = new Vector3(x * on + z * side, up, z * on - x * side), o = new Vector3(p.x - x * a, p.y, p.z - z * a)
+      if (air) this.emit(o, w.multiplyScalar(.7), .30 + .5 * Math.random(), .16 + .16 * Math.random(), 1.4 + Math.random() * 1.6, [c[0] * 3.3, c[1] * 3.4, c[2] * 3.5], 0, 1.4)
+      else this.emit(o, w, .04 + .10 * Math.random(), .35 + .35 * Math.random(), Math.min(7, 2 * up / this.h.g + .1), [c[0] * 2.1, c[1] * 2.1, c[2] * 2.1], 0, 0)
+    }
   }
   private splash(p: Vector3, v: number) {
     const w = this.h.site.water!.kind, hot = w === 'lava', n = hot ? 44 : 70, k = Math.min(v, 14)
