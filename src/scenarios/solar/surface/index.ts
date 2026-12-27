@@ -11,6 +11,7 @@ import { plumes, type Plume } from './plumes'
 import { SITES, sitesOf, type Site } from './sites'
 import { Heli, LIMIT } from './heli'
 import { Toss } from './toss'
+import { heading } from '../../../core/gyro'
 import { skyDome } from './skydome'
 import { E0, SkyLight } from './skylight'
 import { lights, Terrain } from './terrain'
@@ -231,7 +232,8 @@ export class Landing {
       if (xr) this.p0.copy(this.local(this.eye)).addScaledVector(this.up, Math.min(40, b.data.R * .02))       // en VR se aparece sobre el lugar, sin giros
       this.yaw = -this.site!.heading * Math.PI / 180; this.pitch = 0; if (this.note) s.hud.notice(this.note); s.hud.sync()
     }
-    if (this.phase === 'descenso') this.descend(dt, xr); else if (this.phase === 'ascenso') this.ascend(xr); else { if (w.heli) this.fly(dt, xr); if (this.piloting) this.chase(dt, xr); else this.walk(dt, xr) }
+    const pace = s.ctx.input.gyro.steps.take(dt)                       // solo mueve a quien va a pie
+    if (this.phase === 'descenso') this.descend(dt, xr); else if (this.phase === 'ascenso') this.ascend(xr); else { if (w.heli) this.fly(dt, xr); if (this.piloting) this.chase(dt, xr); else this.walk(dt, xr, pace) }
     if (this.phase === 'no') return
     f.pos.copy(b.pos).add(f.offset); f.speed = 0; this.environment(dt)
     if (w.toss) { if (!this.landed) w.toss.release(); this.handle(w.toss, dt, xr) }
@@ -280,12 +282,14 @@ export class Landing {
       this.reset(); g?.()
     }
   }
-  private walk(dt: number, xr: boolean) {
+  private walk(dt: number, xr: boolean, pace: number) {
     const inp = this.s.ctx.input, w = this.w!, e = this.eye, f = this.s.flight, limit = this.site!.clouds ? DECK - .25 : RADIUS
     this.yaw += inp.look.y; this.pitch = inp.gyro.active || xr ? this.pitch * Math.exp(-dt * 4) : Math.min(1.5, Math.max(-1.5, this.pitch + inp.look.x)); inp.look.set(0, 0, 0)
     const m = inp.move, len = Math.min(1, m.length()), v = new Vector2(m.x, m.z)
-    if (len > .02 && v.lengthSq() > 1e-4) {
-      v.normalize().multiplyScalar(len * (inp.run ? 7.5 : 3.4) * dt); const c = Math.cos(this.yaw), s = Math.sin(this.yaw); let x = e.x + v.x * c + v.y * s, z = e.z - v.x * s + v.y * c
+    if (len > .02 && v.lengthSq() > 1e-4) v.normalize().multiplyScalar(len * (inp.run ? 7.5 : 3.4) * dt); else v.set(0, 0)
+    if (pace > 1e-5) { const h = heading(inp.gyro.head); v.x -= Math.sin(h) * pace; v.y -= Math.cos(h) * pace }          // pasos reales, hacia donde se mira
+    if (v.lengthSq() > 1e-10) {
+      const c = Math.cos(this.yaw), s = Math.sin(this.yaw); let x = e.x + v.x * c + v.y * s, z = e.z - v.x * s + v.y * c
       for (const o of w.blocks) { const dx = x - o.x, dz = z - o.z, r = o.r + .3, q = Math.hypot(dx, dz); if (q < r && q > 1e-4) { x = o.x + dx / q * r; z = o.z + dz / q * r } }
       if (this.site!.water) {                                                              // se puede vadear la orilla; en la lava no se entra
         const hot = this.site!.water.kind === 'lava', wet = (x: number, z: number) => hot ? w.terrain!.river!.at(x, z).sd > -2.2 : w.depth(x, z) > .62

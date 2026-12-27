@@ -220,10 +220,11 @@ export class SolarScenario implements Scenario {
   async toggleGyro() {
     const g = this.ctx.input.gyro; if (g.active) { g.stop(this.flight.quat); return this.landing.absorb() }
     const r = await g.start()
-    this.hud.notice({ activo: 'Mueve el teléfono para mirar. La palanca avanza hacia donde miras.', repetir: 'Permiso concedido. Toca otra vez «Usar giroscopio».', rechazado: 'No se autorizó el sensor de movimiento. Puedes permitirlo al recargar la página o en los ajustes del navegador.', 'sin sensor': 'Aquí no se recibe el sensor de movimiento. Abre el enlace en Safari o Chrome, fuera de otras aplicaciones.' }[r])
+    this.hud.notice({ activo: this.landing.active ? WALK : 'Mueve el teléfono para mirar. La palanca avanza hacia donde miras.', repetir: 'Permiso concedido. Toca otra vez «Usar giroscopio».', rechazado: 'No se autorizó el sensor de movimiento. Puedes permitirlo al recargar la página o en los ajustes del navegador.', 'sin sensor': 'Aquí no se recibe el sensor de movimiento. Abre el enlace en Safari o Chrome, fuera de otras aplicaciones.' }[r])
   }
 
   onXR(on: boolean) { this.ctx.input.gyro.stop(this.flight.quat); this.landing.absorb(); this.ctx.camera.position.set(0, 0, 0); this.ctx.camera.clearViewOffset(); this.hud.root.hidden = on; this.panel.enter(on) }
   dispose() { if (this.sound.ctx) void this.sound.ctx.close(); this.bodies.forEach(b => { b.dispose(); b.group.removeFromParent() }); this.hud.root.remove(); this.panel.dispose() }
 }
+const WALK = 'Mueve el teléfono para mirar. Camina, o marcha en tu lugar, y avanzarás hacia donde miras. Cuida el espacio a tu alrededor.'
 const tmp = new Vector3(), fwd = new Vector3()

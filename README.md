@@ -24,7 +24,7 @@ Cada cambio en `main` se prueba, se compila y se despliega en <https://gustavo-v
 | Elegir un astro | clic | toque | apuntar y gatillo |
 | Viajar | lista, teclas 0 a 9 o G | lista | panel o botón A |
 | Aterrizar o despegar | menú «Lugares», ficha del astro o tecla L | menú «Lugares» o ficha del astro | panel |
-| Caminar, correr, saltar | W A S D, Mayús, Espacio | palanca, botón «Saltar» | palanca izquierda, botón lateral, botón A |
+| Caminar, correr, saltar | W A S D, Mayús, Espacio | palanca, botón «Saltar»; con el giroscopio, caminar o marchar en el lugar | palanca izquierda, botón lateral, botón A |
 | Tomar y lanzar una piedra | clic en una piedra o tecla E; arrastrarla hacia arriba y soltar, o mantener E | tocar una piedra o «Tomar piedra»; deslizarla hacia arriba, o mantener «Lanzar» | gatillo; mover el brazo y soltar |
 | Martillo y pluma | botón o tecla T | botón | panel |
 | Pilotar el Ingenuity (Jezero) | clic en él o tecla I; Espacio o R sube, F baja, W A S D avanza, Mayús acelera, C cambia la vista | tocarlo o «Pilotar Ingenuity»; «Subir», «Bajar» y palanca | panel o gatillo sobre él; palanca derecha sube y baja, izquierda avanza |
@@ -69,6 +69,7 @@ Se camina dentro de un círculo de 150 m de radio. En los cuatro planetas sin su
 - El sonido se sintetiza en el navegador y es una interpretación. Cambia con la densidad del aire, la distancia al agua y la dirección de la vista. Donde no hay aire solo se oyen la respiración, los pasos y lo que llega por las botas. En el espacio hay silencio.
 - Las piedras vuelan con la gravedad y el aire de cada lugar, rebotan en el suelo y se hunden en el agua, el metano o la lava. Al caer se compara la distancia con la que alcanzarían en la Tierra (o en la Luna, si se lanzan desde la Tierra) con la misma velocidad inicial sobre terreno plano.
 - El experimento del martillo y la pluma reproduce el del Apolo 15 en los once lugares con suelo. `toss.test.ts` contrasta la caída y los lanzamientos sin aire con la solución exacta.
+- Con el giroscopio activo, el teléfono funciona en tierra como podómetro: cada paso avanza 70 cm hacia donde se mira. El navegador no entrega la posición del equipo, así que caminar hacia atrás o de lado también cuenta como avanzar. Empieza a moverse al segundo paso, para no confundir un golpe con una caminata.
 - El Ingenuity vuela en Jezero con los máximos que alcanzó el real: 24 m de altura y 10 m/s. Acelera y frena inclinándose, hasta 20°, con la gravedad de Marte: a toda velocidad tarda unos 8 s en detenerse. Se puede alejar hasta 700 m. En realidad virtual se pilota de pie, desde el suelo, para evitar el mareo.
 - Los truenos de Júpiter y Saturno llegan después del relámpago, con un retardo proporcional a la distancia y un máximo de 15 s.
 - La exposición se adapta a la luz disponible; de noche todo se ve más claro de lo que sería a simple vista.
@@ -107,7 +108,7 @@ src/core/             entrada (teclado, táctil, VR) y contrato de escenarios
 src/scenarios/solar/  efemérides, vuelo, materiales, cielo, anillos, interfaz
 src/scenarios/solar/surface/  aterrizaje: sitios, terreno, ríos, vegetación, cielo, nubes, objetos, lanzamientos y sonido
 tools/                generación de texturas, terrenos, catálogos y elementos orbitales
-tests/                comparación con JPL Horizons y pruebas de vuelo, giroscopio y superficie
+tests/                comparación con JPL Horizons y pruebas de vuelo, giroscopio, pasos y superficie
 ```
 
 Para agregar un escenario, implemente la interfaz `Scenario` (`src/core/scenario.ts`) y regístrelo en `SCENARIOS` (`src/main.ts`).

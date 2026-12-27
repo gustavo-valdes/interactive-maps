@@ -1,4 +1,5 @@
 import { MathUtils, Quaternion, Vector3 } from 'three'
+import { Steps } from './steps'
 
 /** Orientación de la vista en un mundo con y hacia arriba, a partir de los ángulos del estándar DeviceOrientation (grados). */
 export function deviceQuaternion(alpha: number, beta: number, gamma: number, screenAngle: number, out = new Quaternion()) {
@@ -27,6 +28,8 @@ type Asks = { requestPermission?: () => Promise<string> }
 export class Gyro {
   readonly head = new Quaternion()
   active = false
+  /** Pasos de quien camina con el teléfono en la mano. */
+  readonly steps = new Steps()
   onChange: () => void = () => {}
   /** En tierra firme la vista conserva la vertical real: solo se descuenta el rumbo inicial. */
   private level = false; private ease = 1
@@ -51,21 +54,23 @@ export class Gyro {
       try { await this.host.request(['motion']); const s = await this.host.state('motion'); this.allowed = s === 'granted'; if (s === 'unavailable') return 'sin sensor'; if (!this.allowed) return 'rechazado' } catch { return 'rechazado' }
     }
     const ask = (DeviceOrientationEvent as unknown as Asks).requestPermission
+    // El acelerómetro comparte el permiso, y hay que pedirlo en el mismo toque. Sin él, se mira pero no se avanza caminando
+    const walk = typeof DeviceMotionEvent === 'undefined' ? undefined : (DeviceMotionEvent as unknown as Asks).requestPermission
     if (ask) {
-      try { if (await ask.call(DeviceOrientationEvent) !== 'granted') return 'rechazado' }
+      try { const first = ask.call(DeviceOrientationEvent); walk?.call(DeviceMotionEvent).catch(() => {}); if (await first !== 'granted') return 'rechazado' }
       catch { return asked ? 'repetir' : 'sin sensor' }           // tras el primer permiso, el toque original ya no es válido
     }
     this.seen = false; addEventListener('deviceorientation', this.read)
     const end = performance.now() + 1500
     while (!this.seen && performance.now() < end) await new Promise(r => setTimeout(r, 50))
     if (!this.seen) { removeEventListener('deviceorientation', this.read); return 'sin sensor' }
-    this.zero(); this.head.identity(); this.active = true; this.onChange()
+    this.zero(); this.head.identity(); this.active = true; this.steps.start(); this.onChange()
     return 'activo'
   }
   /** Se detiene sin que la vista salte: `ship` absorbe el giro acumulado. */
   stop(ship: Quaternion) {
     if (!this.active) return
-    this.settle(ship); this.active = false; removeEventListener('deviceorientation', this.read); this.onChange()
+    this.settle(ship); this.active = false; this.steps.stop(); removeEventListener('deviceorientation', this.read); this.onChange()
   }
   /** Traspasa a la nave el giro acumulado: la postura actual del teléfono pasa a ser «al frente». */
   settle(ship: Quaternion) {
