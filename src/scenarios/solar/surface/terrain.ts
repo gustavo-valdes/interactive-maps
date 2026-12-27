@@ -7,6 +7,9 @@ import type { Ground } from './sites'
 import { flora } from './flora'
 import { River } from './water'
 
+/** Semiancho y desplazamiento al sur del mapa de pavimentos del palacio, m. */
+export const PAVE = 330, PSHIFT = -90
+
 export const BASE = import.meta.env.BASE_URL + 'sites/'
 export const pause = () => new Promise<void>(r => setTimeout(r))
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x)), smooth = (a: number, b: number, x: number) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t) }
@@ -145,7 +148,7 @@ const ALB = /* glsl */ `
 `
 const FAR = `vec4 k1 = texture2D(tDet2, vP.xz/830.), k2 = texture2D(tDet2, rot(vP.xz)/6100.), k3 = texture2D(tDet2, rot(rot(vP.xz))/47000.);
   dg = dg*dk + (k1.rg*2.-1.)*smoothstep(150., 700., dist)*.8 + (k2.rg*2.-1.)*smoothstep(1500., 6000., dist)*.7 + (k3.rg*2.-1.)*smoothstep(9000., 30000., dist)*.35; dk = 1.;`
-const SURF: Record<Ground['kind'], string> = {
+const SURF: Record<string, string> = {
   moon: `${FAR} alb = vec3(.150,.144,.134)*(.62+.42*dv.a+.42*big); alb *= .9+.25*dv.r;`,
   mercury: `${FAR} float g = texture2D(tCf, uvF).r; alb = vec3(.112,.103,.094)*(.55+.5*mix(.62, g*1.25, smoothstep(300., 4000., dist)))*(.6+.45*dv.a+.35*big);`,
   mars: `steep = smoothstep(.95, .78, nL.y); float bed = smoothstep(.43, .53, big*.72+dv.b*.32)*(1.-smoothstep(140., 420., dist)); vec4 sl = texture2D(tDet2, rot(vP.xz)/15.); dg = mix(dg, (sl.rg*2.-1.)*.75+dg*.4, bed);
@@ -172,6 +175,14 @@ const SURF: Record<Ground['kind'], string> = {
   pluto: `vec4 k1 = texture2D(tDet2, vP.xz/830.), k2 = texture2D(tDet2, rot(vP.xz)/6100.); dg = dg*dk*.7 + (k1.rg*2.-1.)*smoothstep(150., 700., dist)*.35 + (k2.rg*2.-1.)*smoothstep(1500., 6000., dist)*.4; float g = texture2D(tCf, uvF).r, mt = smoothstep(130., 420., vP.y+dot(vP.xz,vP.xz)*4.2e-7); steep = smoothstep(.95, .75, nL.y);
   vec3 n2 = vec3(.80,.725,.625)*(.80+.24*dv.a+.12*big); n2 = mix(n2, vec3(.62,.52,.42), smoothstep(.55, .75, dv.b*.4+(1.-big)*.6)*.45); n2 = mix(n2, vec3(.46,.34,.25)*(.7+.5*dv.a), smoothstep(-7., -18., vP.y+dot(vP.xz,vP.xz)*4.2e-7)*inN*.55); vec3 wat = mix(vec3(.30,.20,.145), vec3(.78,.74,.68), smoothstep(.28, .72, g*.55+k2.a*.35+dv.a*.12-steep*.10)); alb = mix(n2, wat, mt);`,
 }
+/** Pavimentos y césped según `tPave`; más lejos, la imagen satelital, y el mar donde lo indica la máscara. */
+SURF.estambul = `vec3 cf = texture2D(tCf, vP.xz/100000.+.5).rgb, cn = texture2D(tC, uvN).rgb, c = mix(cf, cn, inN); { float cl = dot(c, vec3(.3,.59,.11)); c = mix(vec3(cl), c, 1.1); } c *= c*.55+.45; c *= vec3(.50,.485,.45)*(.70+.4*dv.a*dk+.2*(1.-dk)+.22*big); steep = smoothstep(.90, .70, nL.y);
+  vec2 um = (vP.xz+vec2(0., PSHIFT))/(2.*PAVE)+.5; vec3 mk = all(lessThan(abs(um-.5), vec2(.498))) ? texture2D(tPave, um).rgb : vec3(0.); float nearD = 1.-smoothstep(350., 1300., dist), fine = 1.-smoothstep(60., 260., dist);
+  vec3 lawn = mix(vec3(.060,.088,.026), vec3(.150,.180,.062), clamp(dv.a*.62+dv.r*.25+big*.25, 0., 1.)); lawn = mix(lawn, vec3(.17,.135,.085)*(.6+.6*dv.a), smoothstep(.62, .80, big*.72+dv.b*.32)*.55);
+  float gr = clamp((c.g*1.9-c.r-c.b*.9)*26., 0., 1.); vec3 dirt = mix(vec3(.15,.125,.095), vec3(.25,.215,.165), dv.a); c = mix(c, mix(dirt, lawn, gr), nearD*.72*step(r0, uLn)); 
+  vec2 q = mat2(.8934, .4493, -.4493, .8934)*vP.xz; vec3 cob = pow(texture(tLay, vec3(q/2.2, 7.)).rgb, vec3(2.2))*(.74+.5*big), slb = pow(texture(tLay, vec3(q/3.4, 8.)).rgb, vec3(2.2)); slb = mix(vec3(.54), slb, .42)*vec3(1.06,1.,.92)*(.85+.3*big);
+  float ms = mk.r+mk.g+mk.b; float kr = smoothstep(.40, .60, mk.r+(dv.b-.5)*.25), kg = smoothstep(.4, .6, mk.g); alb = mix(c, lawn, smoothstep(.2, .7, mk.b)); alb = mix(alb, cob, kr); alb = mix(alb, slb, kg); dg *= 1.-.8*max(kr, kg); alb = mix(alb, vec3(.30,.27,.22)*(.6+.6*dv.a), steep*.6*nearD);
+  { vec2 m2 = vP.xz; float sea = max(abs(m2.x), abs(m2.y)) < 11800. ? texture2D(tCm, m2/24000.+.5).r : max(abs(m2.x), abs(m2.y)) < 49800. ? texture2D(tCm, m2/100000.+.5).g : 0.; sea = max(sea, smoothstep(-1., 1.5, sh)); if (sea > .02) { vec3 v = -rel/dist; vec2 w2 = (texture2D(tDet, vP.xz/61.).rg+texture2D(tDet, rot(vP.xz)/190.).rg-1.)*.16; vec3 n = normalize(vec3(w2.x, 1., w2.y)), rr = reflect(-v, n); rr.y = abs(rr.y)+.03; float fr = (.02+.98*pow(1.-max(dot(n, v), .03), 5.))*.62; nL = mix(nL, vec3(0.,1.,0.), sea); dg *= 1.-sea; alb = mix(alb, vec3(.012,.040,.052), sea); glow = skyColor(normalize(rr))*fr*sea; } }`
 const RED = /* glsl */ `vec3 cOut = gl_FragColor.rgb;
 #ifdef AIR
   cOut = aerial(cOut, vP - uEye);
@@ -182,13 +193,13 @@ const RED = /* glsl */ `vec3 cOut = gl_FragColor.rgb;
 export function groundMaterial(kind: Ground['kind'], u: Record<string, IUniform>, air: boolean, rock: boolean, plant = false, river = false, cL: [number, number] = [256, 780]) {
   const m = new MeshLambertMaterial(), slab = kind === 'venus'
   m.defines = { DS: slab ? '11.' : '3.1', DW: slab ? 'vec3(.95,.35,.35)' : kind === 'moon' || kind === 'mercury' ? 'vec3(.42,.34,.45)' : 'vec3(.36,.30,.42)' }
-  if (air) m.defines.AIR = 1; if (rock) m.defines.ROCK = 1; if (plant) { m.defines.PLANT = 1; m.side = DoubleSide } if (river) m.defines.RIVER = 1; const cols = { mars: '.27,.145,.08', earth: '.36,.26,.18', venus: '.09,.078,.066', moon: '.135,.13,.122', mercury: '.1,.092,.084', patagonia: '.13,.115,.075', titan: '.15,.105,.065', io: '.40,.34,.16', enceladus: '.84,.87,.90', pluto: '.76,.68,.58' }
+  if (air) m.defines.AIR = 1; if (rock) m.defines.ROCK = 1; if (plant) { m.defines.PLANT = 1; m.side = DoubleSide } if (river) m.defines.RIVER = 1; const cols = { mars: '.27,.145,.08', earth: '.36,.26,.18', venus: '.09,.078,.066', moon: '.135,.13,.122', mercury: '.1,.092,.084', patagonia: '.13,.115,.075', titan: '.15,.105,.065', io: '.40,.34,.16', enceladus: '.84,.87,.90', pluto: '.76,.68,.58', estambul: '.2,.17,.13' }
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u)
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vP, vNl; uniform float uNearer;\n${rock ? 'varying float vTone;' : ''}${plant ? 'attribute vec3 aCol; varying vec3 vCol; uniform float uT;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${rock ? 'vP = (instanceMatrix*vec4(position,1.)).xyz; vNl = normalize(mat3(instanceMatrix)*(normal/vec3(dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz),dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz),dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz)))); vTone = fract(instanceMatrix[3].x*7.31);' + (plant ? 'vCol = aCol; { float q = position.y*position.y*length(instanceMatrix[1].xyz), t = uT*1.7+instanceMatrix[3].x*.13+instanceMatrix[3].z*.09; transformed += (vec3(sin(t)+.4*sin(t*2.7+position.x*3.), 0., cos(t*.8))*.030*q)*mat3(instanceMatrix)/dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz); }' : '') : 'vP = position; vNl = normal;'}`)
       .replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\nvFragDepth = 1. + gl_Position.w*uNearer;\n#endif')
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${rock ? `varying float vTone; ${plant ? 'varying vec3 vCol;' : ''} const vec3 uDustC = vec3(${cols[kind]});` : ''}\n${PARS}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${rock ? `varying float vTone; ${plant ? 'varying vec3 vCol;' : ''} const vec3 uDustC = vec3(${cols[kind]});` : ''}\n${kind === 'estambul' ? `#define PAVE ${PAVE.toFixed(1)}\n#define PSHIFT ${PSHIFT.toFixed(1)}\nuniform mediump sampler2DArray tLay; uniform sampler2D tPave;` : ''}\n${PARS}`)
       .replace('#include <map_fragment>', ALB.replace('SURF', SURF[kind]).replace('ROCKFX', kind === 'io' ? 'alb *= mix(1., .28, smoothstep(-190., -60., sh)); glow = vec3(1.,.16,.018)*exp(min(0., sh)*.17)*alb*6.*max(0., .6-nL.y*.5);' : river ? 'alb *= mix(1., .55, smoothstep(-1.5, 0., sh));' : '').replaceAll('1560.', (cL[1] * 2).toFixed(1)).replaceAll('512.', (cL[0] * 2).toFixed(1)).replace('smoothstep(660., 770., r0)', `smoothstep(${(cL[1] * .846).toFixed(1)}, ${(cL[1] * .987).toFixed(1)}, r0)`))
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glow;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize(mat3(viewMatrix)*(uSite*nL));')
@@ -206,12 +217,13 @@ export class Terrain {
   pebbles: Pebble[] = []
   group = new Group(); rocks: { x: number; z: number; r: number; h?: number }[] = []
   private tex: Texture[] = []; private near!: HeightMap; private far!: HeightMap; private shade: Shade[] = []; private mats: MeshLambertMaterial[] = []; river: River | null = null
-  constructor(private g: Ground, private R: number, private u: Record<string, IUniform>, private air: boolean, private mobile: boolean, private wet = false) {}
+  /** `shape` corrige la altura natural donde hay construcciones. */
+  constructor(private g: Ground, private R: number, private u: Record<string, IUniform>, private air: boolean, private mobile: boolean, private wet = false, private shape: ((x: number, z: number, h: number) => number) | null = null) {}
 
   async load(id: string, clear: [number, number, number][], progress: (f: number) => void) {
     const m = await manifest(), mars = this.g.files, get = (k: string) => mars.includes(k) ? colorMap(`${id}_${k}`) : Promise.resolve(data(new Uint8Array([128, 128, 128, 255]), 1))
     const [near, far, c, cm, cf, river, flow] = await Promise.all([HeightMap.load(id + '_near', m[id + '_near']), HeightMap.load(id + '_far', m[id + '_far']), get('c'), get('cm'), get('cf'), this.wet ? River.load(id, m) : null, this.wet ? colorMap(id + '_flow') : null])
-    this.near = near; this.far = far; this.river = river; progress(.35); await pause()
+    this.near = near; this.far = far; this.river = river; if (this.shape) { const { n, L } = near.m, s = 2 * L / n; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) near.d[j * n + i] = this.shape((i + .5) * s - L, (j + .5) * s - L, near.d[j * n + i]) } progress(.35); await pause()
     const set = (k: string, t: Texture) => { this.u[k] = { value: t }; this.tex.push(t) }
     if (flow) { flow.generateMipmaps = false; flow.minFilter = LinearFilter; set('tFlow', flow) } set('tC', c); set('tCm', cm); set('tCf', cf); set('tNn', near.normals()); await pause(); set('tNf', far.normals()); await pause(); set('tDet', await detail(this.g.kind === 'venus')); set('tDet2', this.g.craters ? await craterTile() : await detail(!['venus', 'enceladus', 'pluto'].includes(this.g.kind))); progress(.45); await pause()
     this.u.uLn = { value: near.m.L }; this.u.uLf = { value: far.m.L }; this.u.uRock = { value: new Vector3(...this.g.rocks.color) }
@@ -219,7 +231,7 @@ export class Terrain {
     const mesh = new Mesh(await this.build(f => progress(.45 + f * .45)), this.mat(false)); mesh.receiveShadow = true; mesh.frustumCulled = false; this.group.add(mesh)
     this.scatter(clear); if (this.g.kind === 'patagonia') await this.plant(id, clear[0]); progress(1)
   }
-  private mat(rock: boolean, plant = false) { const m = groundMaterial(this.g.kind, this.u, this.air, rock, plant, this.wet, this.g.c); this.mats.push(m); return m }
+  mat(rock: boolean, plant = false) { const m = groundMaterial(this.g.kind, this.u, this.air, rock, plant, this.wet, this.g.c); this.mats.push(m); return m }
 
   private levels: { s: number; m: number }[] = []
   /** Altura de la malla dibujada: lejos del punto de llegada sus celdas son más anchas y difiere de `height`. */
@@ -230,7 +242,8 @@ export class Terrain {
     const a = h(0, 0), d = h(1, 1); return u > v ? a + (b - a) * u + (d - b) * v : a + (d - c) * u + (c - a) * v
   }
   /** Altura del suelo en metros; x hacia el este, z hacia el sur. */
-  height(x: number, z: number) {
+  height(x: number, z: number) { const h = this.natural(x, z); return this.shape ? this.shape(x, z, h) : h }
+  private natural(x: number, z: number) {
     const r = Math.max(Math.abs(x), Math.abs(z)), Ln = this.near.m.L, w = 1 - smooth(Ln * .74, Ln * .97, r), Lf = this.far.m.L; let h = 0
     if (w > 0) h += this.near.at(x, z) * w
     if (w < 1) h += this.far.at(x, z) * (1 - w) * (r > Lf ? Math.exp(-(r - Lf) / Lf) : 1)
@@ -263,7 +276,7 @@ export class Terrain {
 
   /** Malla de anillos concéntricos: celdas de menos de un metro bajo los pies y de kilómetros en el horizonte. */
   private async build(progress: (f: number) => void) {
-    const m0 = this.mobile ? 128 : 212, s0 = this.mobile ? 1.15 : .72, m1 = this.mobile ? 60 : 96, levels: { s: number; m: number; hole: number }[] = [{ s: s0, m: m0, hole: 0 }]
+    const wide = !!this.shape, m0 = wide ? this.mobile ? 122 : 192 : this.mobile ? 128 : 212, s0 = wide ? this.mobile ? 1.8 : 1.14 : this.mobile ? 1.15 : .72, m1 = this.mobile ? 60 : 96, levels: { s: number; m: number; hole: number }[] = [{ s: s0, m: m0, hole: 0 }]
     let W = m0 * s0; while (W < 160000) { levels.push({ s: 2 * W / m1, m: m1, hole: m1 / 2 }); W *= 2 } this.levels = levels
     const pos: number[] = [], nor: number[] = [], idx: number[] = []; let t = performance.now()
     for (let l = 0; l < levels.length; l++) {
@@ -353,8 +366,8 @@ class Shade {
 }
 
 /** Sol y cielo como luces de three.js; la sombra cercana sigue al observador. */
-export function lights(mobile: boolean) {
-  const sun = new DirectionalLight(0xffffff, 1), sky = new HemisphereLight(0xffffff, 0xffffff, 1), c = sun.shadow.camera, s = mobile ? 26 : 42
-  c.left = c.bottom = -s; c.right = c.top = s; c.near = 1; c.far = 260; sun.castShadow = true; sun.shadow.mapSize = new Vector2(1, 1).multiplyScalar(mobile ? 1024 : 2048); sun.shadow.bias = -.0006; sun.shadow.normalBias = .03; sun.shadow.radius = 2
+export function lights(mobile: boolean, wide = false) {
+  const sun = new DirectionalLight(0xffffff, 1), sky = new HemisphereLight(0xffffff, 0xffffff, 1), c = sun.shadow.camera, s = wide ? mobile ? 60 : 105 : mobile ? 26 : 42
+  c.left = c.bottom = -s; c.right = c.top = s; c.near = 1; c.far = wide ? 420 : 260; sun.castShadow = true; sun.shadow.mapSize = new Vector2(1, 1).multiplyScalar((mobile ? 1024 : 2048) * (wide ? 2 : 1)); sun.shadow.bias = -.0006; sun.shadow.normalBias = .03; sun.shadow.radius = 2
   return { sun, sky }
 }

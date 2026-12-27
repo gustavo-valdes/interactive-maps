@@ -92,6 +92,8 @@ export class SolarScenario implements Scenario {
     const t = this.landing.toss; if (!t || t.held) return; t.take()
     if (!this.taught) { this.taught = true; this.hud.notice(matchMedia('(pointer: coarse)').matches ? 'Desliza la piedra hacia arriba para lanzarla, o mantén presionado «Lanzar» para darle más fuerza.' : 'Arrastra la piedra hacia arriba y suéltala, o mantén presionada la tecla E para darle más fuerza.') }
   }
+  /** Entrada directa a un lugar de aterrizaje desde la portada. */
+  visit(id: string) { this.landing.visit(id) }
   startTour() { this.tour = { i: 0, wait: Infinity }; this.travel(this.byId[TOUR[0]]) }
   nextStop() { if (!this.tour) return; if (++this.tour.i >= TOUR.length) return this.endTour(); this.tour.wait = Infinity; this.travel(this.byId[TOUR[this.tour.i]]) }
   endTour() { this.tour = null; this.hud.sync() }

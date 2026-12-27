@@ -1,4 +1,4 @@
-import { Group, Matrix3, Matrix4, Quaternion, Vector2, Vector3, type IUniform, type Mesh } from 'three'
+import { Color, Group, Matrix3, Matrix4, Quaternion, Vector2, Vector3, type IUniform, type Mesh } from 'three'
 import type { SolarScenario } from '../index'
 import type { BodyView } from '../body'
 import { localPosition, orientation, timeOf } from '../ephemeris'
@@ -15,6 +15,7 @@ import { Toss } from './toss'
 import { heading } from '../../../core/gyro'
 import { skyDome } from './skydome'
 import { E0, SkyLight } from './skylight'
+import { Istanbul } from './istanbul'
 import { lights, Terrain } from './terrain'
 import { waterMaterial, waterMesh, waterSurface, waveTile } from './water'
 
@@ -54,7 +55,7 @@ export function findSun(f: (ms: number) => number, from: number, day: number, ta
 /** Entorno de un sitio: relieve o nubes, cielo, luces y objetos. */
 class World {
   root = new Group(); u: Record<string, IUniform>; light: SkyLight; terrain?: Terrain; dome?: Mesh; sea?: Mesh; pan?: Panorama; storm?: Lightning; lamps: ReturnType<typeof lights>
-  ready = false; told = false; progress = 0; failed = false; blocks: Rock[] = []; toss: Toss | null = null; heli: Heli | null = null; rover: Rover | null = null
+  ready = false; told = false; progress = 0; failed = false; blocks: Rock[] = []; toss: Toss | null = null; heli: Heli | null = null; rover: Rover | null = null; town: Istanbul | null = null
   constructor(public site: Site, public b: BodyView, private mobile: boolean) {
     const a = site.air, k = (i: number) => a ? a.br[i] + (a.ab?.[i] ?? 0) + a.be[i] : 0
     this.light = new SkyLight(a, b.data.R)
@@ -63,13 +64,13 @@ class World {
       uSunL: { value: new Vector3(0, 1, 0) }, uSunC: { value: new Vector3() }, uAmbC: { value: new Vector3() }, uG: { value: new Vector3(...(a?.g ?? [0, 0, 0])) }, uFog: { value: new Vector3(k(0), k(1), k(2)) },
       tSkyR: { value: this.light.lutR }, tSkyM: { value: this.light.lutM }, tCloud: { value: BLACK }, uCirrus: { value: site.clouds?.cirrus ?? 0 }, uCirrusC: { value: new Vector3(...(site.clouds?.cirrusColor ?? [1, 1, 1])) },
     }
-    this.lamps = lights(mobile); this.root.add(this.lamps.sun, this.lamps.sun.target); this.root.visible = false
+    this.lamps = lights(mobile, !!site.town); this.root.add(this.lamps.sun, this.lamps.sun.target); this.root.visible = false
   }
   readonly fog0 = new Vector3()
   async load(s: SolarScenario) {
     const { site, b, u } = this, id = site.id!, self = this; this.fog0.copy(u.uFog.value)
     // El rover se descarga en paralelo. Si falla, el lugar funciona igual
-    const car: Rover = new Rover({ height: (x, z) => this.ground(x, z), depth: (x, z) => this.depth(x, z), g: b.data.gm / b.data.R ** 2 * 1000, radius: site.clouds ? DECK - 2 : RANGE, get rocks() { return self.terrain?.rocks ?? [] }, get blocks() { return self.blocks.filter(o => !car.blocks.includes(o)) } })
+    const car: Rover = new Rover({ height: (x, z) => this.ground(x, z), depth: (x, z) => this.depth(x, z), g: b.data.gm / b.data.R ** 2 * 1000, radius: site.clouds ? DECK - 2 : site.zone ?? RANGE, get rocks() { return self.terrain?.rocks ?? [] }, get blocks() { const l = self.blocks.filter(o => !car.blocks.includes(o)), p = car.drive.p; return self.town ? [...l, ...self.town.solids.circles(p.x, p.z, 8, p.y)] : l } })
     const model = car.load(u, !!site.air || !!site.clouds, this.mobile).then(() => true, e => { console.warn('Rover:', e); return false })
     const wing: Heli = new Heli({ height: (x, z) => this.floor(x, z), solid: (x, z) => this.solid(x, z), deck: !!site.clouds, get posts() { const p = site.prop ? [{ x: 0, z: 0, r: site.prop === 'apolo' ? 3.6 : 2, h: site.prop === 'apolo' ? 4.4 : 3 }] : []; if (self.rover) { const q = self.rover.drive.p; p.push({ x: q.x, z: q.z, r: 2.3, h: 2.6 }) } return p } })
     const craft = wing.load(u, !!site.air || !!site.clouds).then(() => true, e => { console.warn('Helicóptero:', e); return false })
@@ -79,12 +80,13 @@ class World {
     } else {
       const clear: [number, number, number][] = [[site.start[0], site.start[1], 2.4]], tile = site.water || site.plumes ? waveTile() : null; if (tile) this.tile = tile; if (site.prop) { const r = site.prop === 'apolo' ? 6 : 1.9; clear.push([0, 0, r]); this.blocks.push({ x: 0, z: 0, r: site.prop === 'apolo' ? 3 : 1.35 }) }
       if (site.heli) clear.push([site.heli[0], site.heli[1], 1.3])
-      this.terrain = new Terrain(site.ground!, b.data.R, u, !!site.air, this.mobile, !!site.water); this.root.add(this.terrain.group)
-      await this.terrain.load(id, clear, f => { this.progress = f * .86 }); this.blocks.push(...this.terrain.rocks.filter(r => r.r > .3))
+      const town = site.town ? new Istanbul(u, this.mobile, SEA) : null; if (town) await town.plans()
+      this.terrain = new Terrain(site.ground!, b.data.R, u, !!site.air, this.mobile, !!site.water, town && ((x, z, h) => town.level(x, z, h))); this.root.add(this.terrain.group)
+      await this.terrain.load(id, clear, f => { this.progress = f * (town ? .4 : .86) }); if (town) { const v = this.terrain.river!; await town.load((x, z) => this.height(x, z), (x, z) => v.at(x, z).sd, this.terrain.mat(true, true), f => { this.progress = .4 + f * .46 }); this.town = town; this.root.add(town.group); this.blocks.push(...town.trunks) } this.blocks.push(...this.terrain.rocks.filter(r => r.r > .3))
       if (site.water && tile) { const v = this.terrain.river!, g = await waterMesh(v, (x, z) => this.height(x, z), b.data.R, this.mobile); this.root.add(waterSurface(g, waterMaterial(site.water, u, tile, site.ground!.files.includes('c'), !!site.air))) }
       if (site.plumes && tile) { const p: Plume[] = site.plumes.list.map(([x, z, w, h, a]) => ({ x, y: this.height(x, z) - (site.plumes!.jet ? 14 : 1), z, w, h, a })); this.root.add(plumes(p, u, tile, site.plumes.jet, !!site.air)) }
       if (site.prop) { const o = site.prop === 'apolo' ? await apollo(u) : venera(u); o.position.y = this.height(0, 0) + (site.prop === 'apolo' ? -.06 : -.05); o.rotation.y = site.prop === 'apolo' ? .3 : .6; this.root.add(o) }
-      const eye = s.landing.eye; this.toss = new Toss({ site, g: b.data.gm / b.data.R ** 2 * 1000, eye, root: this.root, u, blocks: this.blocks, pebbles: this.terrain.pebbles, height: (x, z) => self.ground(x, z), depth: (x, z) => self.depth(x, z) }, s.sound)
+      const eye = s.landing.eye; this.toss = new Toss({ site, g: b.data.gm / b.data.R ** 2 * 1000, eye, root: this.root, u, blocks: this.blocks, pebbles: this.terrain.pebbles, height: (x, z) => self.ground(x, z), depth: (x, z) => self.depth(x, z), wall: this.town ? (x, y, z, r) => self.town!.solids.touch(x, y, z, r) : undefined }, s.sound)
       this.toss.onMessage = t => { s.hud.notice(t); s.panel.toast(t) }; this.toss.onState = () => { s.hud.sync(); if (this.toss!.dropping) s.panel.veil(true); s.panel.draw() }
     }
     const flies = await craft, perch = () => { this.perch(wing); this.heli = wing; this.blocks.push(wing.block); this.root.add(wing.root) }; if (flies && site.heli) perch()
@@ -99,7 +101,7 @@ class World {
   private park(car: Rover) {
     const { site } = this, h = -site.heading * Math.PI / 180, at = (a: number, d: number) => [this.home[0] - Math.sin(h + a) * d, this.home[1] - Math.cos(h + a) * d]
     if (site.clouds) { const a = h - .32, d = DECK - 6; car.put(-Math.sin(a) * d, -Math.cos(a) * d, a - Math.PI / 2 - .6); return }
-    let best = Infinity, x = 0, z = 0, yaw = 0; const all = [...new Set([...this.blocks, ...this.terrain!.rocks])], hard = all.filter(o => !climbable(o))
+    let best = Infinity, x = 0, z = 0, yaw = 0; const all = [...new Set([...this.blocks, ...this.terrain!.rocks, ...this.walls()])], hard = all.filter(o => !climbable(o))
     for (const d of [8.5, 7.5, 10, 12, 15, 19, 24]) for (const q of [.44, .32, .22, -.24, .52, -.44, .62, -.62, .8, -.8, 1.1, -1.1, 1.5, -1.5, 2.1, -2.1, 3.1]) {
       const [X, Z] = at(q, d), e = 1.6, s = Math.hypot(this.ground(X + e, Z) - this.ground(X - e, Z), this.ground(X, Z + e) - this.ground(X, Z - e)) / (2 * e); let c = s * 9 + Math.max(0, Math.abs(q) - .62) * 5 + (q < 0 ? .9 : 0) + (Math.abs(q) < .4 ? .3 : 0) + Math.abs(d - 8.5) * .12
       if (this.depth(X, Z) > -.1 || this.depth(X + 2, Z) > 0 || this.depth(X - 2, Z) > 0 || this.depth(X, Z + 2) > 0 || this.depth(X, Z - 2) > 0) c += 50
@@ -118,7 +120,7 @@ class World {
   private perch(w: Heli) {
     const { site } = this, h = -site.heading * Math.PI / 180, car = this.rover?.drive; if (site.heli) return w.put(site.heli[0], site.heli[1], h + .5)
     if (site.clouds) { const a = h + .30, d = DECK - 5; return w.put(-Math.sin(a) * d, -Math.cos(a) * d, h) }
-    let best = Infinity, x = 0, z = 0; const all = [...new Set([...this.blocks, ...this.terrain!.rocks])]
+    let best = Infinity, x = 0, z = 0; const all = [...new Set([...this.blocks, ...this.terrain!.rocks, ...this.walls()])]
     for (const d of [5, 4.3, 5.8, 6.8, 8, 10, 13]) for (const q of [.38, .26, .5, .14, .62, -.12, -.26, .8, -.4, 1.1, -.7, 1.6, -1.2]) {
       const X = this.home[0] - Math.sin(h + q) * d, Z = this.home[1] - Math.cos(h + q) * d, e = .5, s = Math.hypot(this.ground(X + e, Z) - this.ground(X - e, Z), this.ground(X, Z + e) - this.ground(X, Z - e)) / (2 * e)
       let c = s * 8 + Math.max(0, Math.abs(q) - .5) * 5 + (q < 0 ? .8 : 0) + Math.abs(d - 5) * .15; if (this.depth(X, Z) > -.1 || this.depth(X + 1, Z) > 0 || this.depth(X - 1, Z) > 0 || this.depth(X, Z + 1) > 0 || this.depth(X, Z - 1) > 0) c += 50
@@ -128,21 +130,23 @@ class World {
     }
     w.put(x, z, h + .5)
   }
+  private walls(): Rock[] { return this.town?.solids.circles(...this.home, 32, this.ground(...this.home)) ?? [] }
   /** Altura mínima de vuelo: el suelo, algo sobre los líquidos y, sin suelo, un embudo que baja desde la baranda de la plataforma. */
   floor(x: number, z: number) {
     if (this.site.clouds) { const r = Math.hypot(x, z) - DECK; return r < -.6 ? 0 : r < 1.6 ? 1.5 : Math.max(-LIMIT.drop, 1.5 - (r - 1.6) * .7) }
+    const t = this.town?.top(x, z) ?? -Infinity; if (t > this.ground(x, z)) return t
     return this.ground(x, z) + (this.terrain!.river ? Math.max(0, this.depth(x, z) + .5) : 0)
   }
-  solid(x: number, z: number) { return this.site.clouds ? Math.hypot(x, z) < DECK - .6 : !this.terrain!.river || this.depth(x, z) < -.05 }
+  solid(x: number, z: number) { if (this.town && this.town.top(x, z) > this.ground(x, z) + .5) return false; return this.site.clouds ? Math.hypot(x, z) < DECK - .6 : !this.terrain!.river || this.depth(x, z) < -.05 }
   /** Punto de llegada. */
   get home(): [number, number] { const { site } = this, a = site.heading * Math.PI / 180; return site.clouds ? [Math.sin(a) * (DECK - 1.1), -Math.cos(a) * (DECK - 1.1)] : site.start }
   height(x: number, z: number) { return this.terrain?.height(x, z) ?? 0 }
   /** Altura del suelo tal como se dibuja; difiere de `height` lejos del punto de llegada. */
-  ground(x: number, z: number) { return this.terrain?.surface(x, z) ?? 0 }
+  ground(x: number, z: number) { const h = this.terrain?.surface(x, z) ?? 0; return this.town ? Math.max(h, this.town.floor(x, z)) : h }
   /** Profundidad del líquido en un punto, m; negativa en tierra. */
   depth(x: number, z: number) { const v = this.terrain?.river; return v ? v.at(x, z).sd < -3 ? -9 : v.level(x, z) - (x * x + z * z) / (2e3 * this.b.data.R) - this.height(x, z) : -9 }
   private tile: { dispose(): void } | null = null
-  dispose() { this.tile?.dispose(); this.heli?.dispose(); this.rover?.dispose(); this.root.removeFromParent(); this.lamps.sky.removeFromParent(); this.lamps.sun.dispose(); this.terrain?.dispose(); this.pan?.dispose(); this.light.dispose(); this.root.traverse(o => { const m = o as Mesh; if (m.geometry) { m.geometry.dispose(); (m.material as { dispose(): void }).dispose() } }); if (this.u.tCloud.value !== BLACK) this.u.tCloud.value.dispose() }
+  dispose() { this.town?.dispose(); this.tile?.dispose(); this.heli?.dispose(); this.rover?.dispose(); this.root.removeFromParent(); this.lamps.sky.removeFromParent(); this.lamps.sun.dispose(); this.terrain?.dispose(); this.pan?.dispose(); this.light.dispose(); this.root.traverse(o => { const m = o as Mesh; if (m.geometry) { m.geometry.dispose(); (m.material as { dispose(): void }).dispose() } }); if (this.u.tCloud.value !== BLACK) this.u.tCloud.value.dispose() }
 }
 
 /** Aterrizaje, exploración a pie y despegue, sin pantallas intermedias. */
@@ -185,6 +189,14 @@ export class Landing {
     if (f.frame === b && b.dist < b.data.R * 9 && f.mode !== 'viaje') return this.begin()
     this.phase = 'viaje'; f.travel(b); this.s.hud.sync()
   }
+  /** Llega a un lugar sin pasar por el espacio: la nave aparece sobre él y baja. */
+  visit(id: string) {
+    const site = SITES[id], s = this.s, b = s.byId[site.body!]; if (this.phase !== 'no') return this.leave(() => this.visit(id))
+    s.tour = null; this.prepare(b, site); s.select(b); b.stream(true); s.flight.place(b, this.above()); this.begin(); this.quick = true; if (this.sweep) this.sweep.t = .9999
+  }
+  private quick = false
+  /** Posición a 700 km sobre el lugar, en la escena. */
+  private above() { return this.frame.pos.clone().addScaledVector(this.up, 700).applyQuaternion(this.body!.quat) }
   arrived(b: BodyView) { if (this.phase === 'viaje' && b === this.body) this.begin() }
   private prepare(b: BodyView, site: Site) {
     this.w?.dispose(); this.body = b; this.site = site; const w = this.w = new World(site, b, this.s.ctx.quality.mobile)
@@ -192,7 +204,7 @@ export class Landing {
     w.load(this.s).catch(e => { console.error(e); w.failed = true; if (this.w === w) { this.s.hud.notice('No se pudo cargar el terreno. Revisa la conexión e inténtalo otra vez.'); this.reset() } })
   }
   private begin() {
-    const s = this.s, b = this.body!, inp = s.ctx.input; this.phase = 'espera'; this.t = 0; this.warned = false; s.tour = null; s.flight.cancel(); s.flight.speed = 0
+    const s = this.s, b = this.body!, inp = s.ctx.input; this.quick = false; this.phase = 'espera'; this.t = 0; this.warned = false; s.tour = null; s.flight.cancel(); s.flight.speed = 0
     inp.gyro.setLevel(true, s.flight.quat); s.flight.setFrame(b)
     const e = this.elev(s.time) * 57.3, lo = this.site!.air?.cover ? 25 : 14
     if (e < lo || e > 72 || this.site!.dusk) { let g = this.find(this.site!.morning, this.site!.dusk ? -1 : 1); if (!g.found) g = this.find(90, 0); if (this.site!.dusk || this.elev(g.ms) * 57.3 > e + 1) { this.go(g.ms); this.note = `Adelanté la fecha al ${dateText(g.ms)} para llegar con luz de día.` } else this.note = '' } else this.note = ''
@@ -218,7 +230,7 @@ export class Landing {
       this.lens = xr ? this.eye.y : r.drive.p.y; if (!xr) { this.yaw = r.drive.yaw + this.front; this.pitch = gyro.active ? 0 : TILT }
       if (!this.shown || xr) { this.shown = true; const t = xr ? 'Palanca izquierda: el rover va hacia donde la apuntas. La vista lo sigue sin girar, para evitar el mareo.' : matchMedia('(pointer: coarse)').matches ? 'Palanca adelante para avanzar, atrás para frenar y retroceder, a los lados para girar.' : 'W acelera, S frena y retrocede, A y D giran. Mayús: más rápido. Espacio: freno. C cambia la vista.'; s.hud.notice(t); s.panel.toast(t) }
     } else {
-      const d = r.drive, limit = this.site!.clouds ? DECK - .4 : RANGE; d.v = d.rate = 0; r.driving = false; r.refresh(); const t = d.report; if (t) { s.hud.notice(t); s.panel.toast(t) }
+      const d = r.drive, limit = this.site!.clouds ? DECK - .4 : this.site!.zone ?? RANGE; d.v = d.rate = 0; r.driving = false; r.refresh(); const t = d.report; if (t) { s.hud.notice(t); s.panel.toast(t) }
       // Baja por el lado que esté despejado
       let best = Infinity; for (const [x, z] of [[2.3, .4], [-2.3, .4], [0, -3.1], [0, 3], [2.4, -2.4], [-2.4, -2.4]]) { r.point(x, 0, z, tv); let c = Math.abs(this.w!.ground(tv.x, tv.z) - d.p.y) + (this.w!.depth(tv.x, tv.z) > .3 ? 20 : 0) + (Math.hypot(tv.x, tv.z) > limit ? 50 : 0); for (const o of this.w!.blocks) if (!r.blocks.includes(o) && Math.hypot(o.x - tv.x, o.z - tv.z) < o.r + .35) c += 5; if (c < best - .5) { best = c; this.eye.copy(tv) } }
       this.ground = this.w!.ground(this.eye.x, this.eye.z); this.eye.y = this.ground + EYE; this.vy = 0; this.air = false; if (!gyro.active && !xr) this.pitch = -.05
@@ -342,10 +354,11 @@ export class Landing {
     if (this.phase === 'viaje') { if (f.mode !== 'viaje' || f.target !== b) this.reset(); return }
     this.Sq.copy(b.quat).multiply(this.frame.quat); this.t += dt
     if (this.phase === 'espera') {
+      if (this.quick) { f.offset.copy(this.above()); if (!xr) { const n = new Vector3(0, 0, -1).applyAxisAngle(Y, -this.site!.heading * Math.PI / 180), k = Y.clone().negate().addScaledVector(n, .35); f.quat.setFromRotationMatrix(tm.lookAt(new Vector3(), k, n)).premultiply(this.Sq); inp.look.set(0, 0, 0) } }
       this.turn(inp.look, f.quat); f.pos.copy(b.pos).add(f.offset); this.alt = (f.offset.length() - b.data.R) * 1000
       if (!w.ready || this.sweep) return
       const S = w.home
-      this.eye.set(S[0], w.height(S[0], S[1]) + EYE, S[1])
+      this.eye.set(S[0], (w.town ? w.ground(S[0], S[1]) : w.height(S[0], S[1])) + EYE, S[1])
       if (w.pan && !w.pan.done) { this.at.copy(this.local(this.eye)); this.environment(dt); w.pan.step(s.ctx.renderer, dt, true, 0); return }
       this.ground = this.eye.y - EYE; w.root.visible = w.lamps.sky.visible = true; s.sky.ground = b; this.t = 0; this.phase = 'descenso'
       const inv = b.quat.clone().invert(); this.p0.copy(f.offset).applyQuaternion(inv); this.q0.copy(inv).multiply(f.quat)
@@ -374,7 +387,7 @@ export class Landing {
   private turn(look: Vector3, q: Quaternion) { q.multiply(tq.setFromAxisAngle(Y, look.y)).multiply(tq.setFromAxisAngle(X, look.x)).normalize(); look.set(0, 0, 0) }
 
   private descend(dt: number, xr: boolean) {
-    const T = xr ? 11 : 16, k = Math.min(1, this.t / T), f = this.s.flight, b = this.body!, L = this.local(this.eye), a0 = Math.max(.05, this.p0.length() - L.length()), e = smooth(xr ? 0 : .13, 1, k), z = .012
+    const T = xr ? 11 : this.quick ? 10 : 16, k = Math.min(1, this.t / T), f = this.s.flight, b = this.body!, L = this.local(this.eye), a0 = Math.max(.05, this.p0.length() - L.length()), e = smooth(xr ? 0 : .13, 1, k), z = .012
     const a = k >= 1 ? 0 : (a0 + z) * Math.pow(z / (a0 + z), e) - z * e, target = L.clone().addScaledVector(this.up, a), r = target.length(), turn = xr ? 1 : smooth(0, .46, k)
     const d0 = this.p0.clone().normalize(), ang = d0.angleTo(target.divideScalar(r)), axis = new Vector3().crossVectors(d0, target); if (axis.lengthSq() < 1e-12) axis.set(0, 1, 0)
     const p = d0.applyAxisAngle(axis.normalize(), ang * turn).multiplyScalar(r); this.place(p)
@@ -403,7 +416,7 @@ export class Landing {
     }
   }
   private walk(dt: number, xr: boolean, pace: number) {
-    const inp = this.s.ctx.input, w = this.w!, e = this.eye, f = this.s.flight, limit = this.site!.clouds ? DECK - .25 : RADIUS
+    const inp = this.s.ctx.input, w = this.w!, e = this.eye, f = this.s.flight, limit = this.site!.clouds ? DECK - .25 : this.site!.zone ?? RADIUS
     this.yaw += inp.look.y; this.pitch = inp.gyro.active || xr ? this.pitch * Math.exp(-dt * 4) : Math.min(1.5, Math.max(-1.5, this.pitch + inp.look.x)); inp.look.set(0, 0, 0)
     const m = inp.move, len = Math.min(1, m.length()), v = new Vector2(m.x, m.z)
     if (len > .02 && v.lengthSq() > 1e-4) v.normalize().multiplyScalar(len * (inp.run ? PACE.run : PACE.walk) * dt); else v.set(0, 0)
@@ -417,7 +430,8 @@ export class Landing {
       }
       // Se explora alrededor del punto de llegada o de donde quedaron los vehículos
       const h = w.heli?.flight, mid = this.site!.clouds ? [] : [w.rover?.drive.p, h && (h.up ? h.home : h.p)]; let cx = 0, cz = 0, r = Math.hypot(x, z); for (const o of mid) if (o) { const q = Math.hypot(x - o.x, z - o.z); if (q < r) { r = q; cx = o.x; cz = o.z } }
-      if (r > limit) { x = cx + (x - cx) * limit / r; z = cz + (z - cz) * limit / r; if (!this.warned && !this.site!.clouds) { this.warned = true; this.s.hud.notice(`Llegaste al borde de la zona explorable: ${RADIUS} m desde el punto de llegada, el rover o el helicóptero. Con ellos puedes ir más lejos.`) } }
+      if (r > limit) { x = cx + (x - cx) * limit / r; z = cz + (z - cz) * limit / r; if (!this.warned && !this.site!.clouds) { this.warned = true; this.s.hud.notice(`Llegaste al borde de la zona explorable: ${limit} m desde ${this.site!.zone ? 'el centro del palacio. Con el helicóptero puedes ir más lejos.' : 'el punto de llegada, el rover o el helicóptero. Con ellos puedes ir más lejos.'}`) } }
+      if (w.town) [x, z] = w.town.solids.walk(e.x, e.z, x, z, (a, b) => Math.min(w.ground(a, b), this.ground + .7) + (this.air ? e.y - this.ground - EYE : 0))
       e.x = x; e.z = z
     }
     const h = w.ground(e.x, e.z), g = this.body!.data.gm / this.body!.data.R ** 2 * 1000
@@ -436,7 +450,8 @@ export class Landing {
     b.showGlobe(globe); u.uNearer.value = globe ? .5 : 1; u.uEdge.value = globe ? .3 : 1
     u.uFade.value = 1 - (cover ? smooth(5e3, 12e3, h) : gas ? smooth(4e4, 14e4, h) : smooth(35e3, 95e3, h)); u.uDome.value = 1 - (cover ? smooth(2e4, 5e4, h) : gas ? smooth(6e3, 3e4, h) : smooth(3e3, 14e3, h))
     const H = site.air?.Hr ?? 8, q = h / 1000 / H; u.uFog.value.copy(w.fog0).multiplyScalar(q > 1e-3 ? (1 - Math.exp(-q)) / q : 1); u.uT.value += dt
-    const sun = u.uSunL.value.copy(s.sun.pos).sub(b.pos).normalize().applyQuaternion(inv) as Vector3, L = w.light, sin = sun.y; this.elevation = Math.asin(sin); const fresh = L.update(sin)
+    if (w.town) { w.town.update(dt, xz.x, xz.z) }
+    const sun = u.uSunL.value.copy(s.sun.pos).sub(b.pos).normalize().applyQuaternion(inv) as Vector3, L = w.light, sin = sun.y; this.elevation = Math.asin(sin); const fresh = L.update(sin); if (w.town) u.uNight.value = smooth(.06, -.08, sin)
     // Luz de las estrellas, aumentada: permite distinguir el suelo de noche
     if (fresh && !cover) { const k = site.air ? .02 * (1 - smooth(-.16, .02, sin)) : .02; L.ambient.x += k * .72; L.ambient.y += k * .86; L.ambient.z += k }
     // Exposición: compensa en parte la falta de luz, como el ojo al adaptarse
@@ -449,8 +464,8 @@ export class Landing {
     const c = lamp.shadow.camera, fly = this.piloting && w.heli!.close ? w.heli!.flight : null, air = fly ? fly.height > 22 && w.terrain ? { p: tv3.set(fly.p.x, w.floor(fly.p.x, fly.p.z), fly.p.z), s: 99 } : { p: fly.p, s: 7 + Math.round(fly.height * 2) * .8 } : this.driving ? { p: w.rover!.drive.p, s: 17 } : null; this.reach ||= c.right
     { const s = air ? Math.min(this.reach, air.s) : this.reach; if (Math.abs(s - c.right) > .01) { c.left = c.bottom = -s; c.right = c.top = s; c.updateProjectionMatrix() } }          // al pilotar, más detalle alrededor del vehículo
     const px = (c.right - c.left) / lamp.shadow.mapSize.x, r = tv.crossVectors(sun, Math.abs(sun.y) > .9 ? X : Y).normalize(), t = tv2.crossVectors(r, sun), f = this.forward(), o = air ? tv3.copy(air.p) : tv3.copy(xz).addScaledVector(f, (c.right) * .55); if (!air) o.y = xz.y
-    o.addScaledVector(r, Math.round(o.dot(r) / px) * px - o.dot(r)).addScaledVector(t, Math.round(o.dot(t) / px) * px - o.dot(t)); lamp.target.position.copy(o); lamp.position.copy(o).addScaledVector(sun, 130)
-    const k = site.air ? .22 : .18, G = Math.max(0, sin) * k; sky.position.copy(Y).applyQuaternion(this.Sq); sky.color.setRGB(L.ambient.x, L.ambient.y, L.ambient.z)
+    o.addScaledVector(r, Math.round(o.dot(r) / px) * px - o.dot(r)).addScaledVector(t, Math.round(o.dot(t) / px) * px - o.dot(t)); lamp.target.position.copy(o); lamp.position.copy(o).addScaledVector(sun, c.far / 2)
+    const k = site.air ? .22 : .18, G = Math.max(0, sin) * k; sky.position.copy(Y).applyQuaternion(this.Sq); sky.color.setRGB(L.ambient.x, L.ambient.y, L.ambient.z); if (w.town) { const l = lum(L.ambient); sky.color.lerp(tc.setRGB(l * 1.05, l, l * .94), .5) }          // entre edificios, parte de la luz difusa llega reflejada por los muros
     const a = site.ground?.rocks.color ?? site.clouds!.mid; sky.groundColor.setRGB((L.sun.x * G + L.ambient.x * .3) * a[0] * 5, (L.sun.y * G + L.ambient.y * .3) * a[1] * 5, (L.sun.z * G + L.ambient.z * .3) * a[2] * 5)
     // Sol visible sobre el horizonte del lugar
     if (this.tick++ % 6 === 0) this.seen = cover ? 0 : this.sunSeen(sun, xz)
@@ -465,21 +480,22 @@ export class Landing {
   private sunSeen(d: Vector3, p: Vector3) {
     const hz = Math.hypot(d.x, d.z), tan = d.y / (hz || 1e-6); if (!this.w!.terrain) return smooth(-.012, .02, d.y) * (this.w!.pan?.clear ?? 1)
     if (d.y < -.06) return 0; let v = 1
-    for (let t = 15; t < 9e4 && v > 0; t *= 1.22) v = Math.min(v, .5 + (p.y + t * tan - this.w!.height(p.x + d.x / hz * t, p.z + d.z / hz * t)) / (t * .02))
+    for (let t = 15; t < 9e4 && v > 0; t *= 1.22) v = Math.min(v, .5 + (p.y + t * tan - this.w!.height(p.x + d.x / hz * t, p.z + d.z / hz * t)) / (t * .02)); const T = this.w!.town; if (T) for (let t = 1; t < 160 && v > 0; t += t < 40 ? .7 : 2) if (T.top(p.x + d.x / hz * t, p.z + d.z / hz * t) > p.y + t * tan) v = 0
     return clamp01(v)
   }
 }
 /** Rapidez a pie, m/s. */
-const PACE = { walk: 6.8, run: 15 }, TILT = -.2
+const SEA = -51, PACE = { walk: 6.8, run: 15 }, TILT = -.2
 /** Posición de la vista a bordo: hacia adelante y arriba del punto de apoyo, m. */
 const NOSE = [.2, .24]
 /** Qué cambiaría en cada lugar para un helicóptero real. */
 const FACT: Record<string, string> = {
   vacío: 'Aquí casi no hay aire: un helicóptero real no podría despegar. Este vuelo es una licencia.',
   gas: `Bajo las nubes no hay un suelo donde posarse. El helicóptero baja hasta ${LIMIT.drop} m bajo la plataforma, y solo en ella puede aterrizar.`,
+  topkapi: 'Vuelas sobre el palacio. Las cocinas son la hilera de cúpulas y chimeneas del costado este; el harén, el conjunto de patios del oeste. Los edificios se rozan sin daño: el helicóptero sube solo para esquivarlos.',
   venus: 'El aire de Venus es unas 50 veces más denso que el terrestre: sobraría sustentación, pero el calor inutilizaría el aparato.',
   earth: 'En la Tierra el aire es mucho más denso que en Marte. El Ingenuity se diseñó para el aire tenue de allá.',
   mars: 'El Ingenuity voló en Marte, donde el aire tiene menos del 1 % de la densidad terrestre. Llegó a 24 m de altura y 10 m/s; aquí vuela más alto y más rápido.',
   titan: 'La NASA prepara el Dragonfly, un helicóptero que explorará Titán. Su lanzamiento está previsto para julio de 2028 o después.',
 }
-const tq = new Quaternion(), tm = new Matrix4(), tv = new Vector3(), tv2 = new Vector3(), tv3 = new Vector3(), calm = matchMedia('(prefers-reduced-motion: reduce)')
+const tc = new Color(), tq = new Quaternion(), tm = new Matrix4(), tv = new Vector3(), tv2 = new Vector3(), tv3 = new Vector3(), calm = matchMedia('(prefers-reduced-motion: reduce)')

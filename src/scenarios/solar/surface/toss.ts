@@ -33,6 +33,8 @@ const whole = (t: number) => t >= 60 ? seconds(t) : `${Math.max(1, Math.round(t)
 export interface Host {
   site: Site; g: number; eye: Vector3; root: Group; u: Record<string, IUniform>; blocks: { x: number; z: number; r: number }[]; pebbles: Pebble[]
   height(x: number, z: number): number; depth(x: number, z: number): number
+  /** Muro que toca una esfera: normal horizontal y cuánto se hunde en él. */
+  wall?(x: number, y: number, z: number, r: number): [number, number, number] | null
 }
 interface Stone { mesh: Mesh; p: Vector3; v: Vector3; spin: Vector3; state: 'libre' | 'vuelo' | 'quieta'; hit: boolean; t: number; from: Vector3; v0: Vector3; eta: number }
 interface Drop { o: Object3D; p: Vector3; v: Vector3; k: number; t: number; done: number; feather: boolean; ph: number }
@@ -182,6 +184,7 @@ export class Toss {
       if (wet && q.p.y <= y) { this.first(q); this.splash(new Vector3(q.p.x, y, q.p.z), q.v.length()); q.state = 'libre'; q.mesh.visible = false; break }
       // Rocas grandes y módulo lunar: rebote contra una esfera o un cilindro
       for (const b of h.blocks) { const dx = q.p.x - b.x, dz = q.p.z - b.z, r = b.r + STONE_R; if (dx * dx + dz * dz > r * r) continue; const yb = h.height(b.x, b.z), big = b.r > 1.2 && h.site.prop, dy = big ? 0 : q.p.y - yb; if (big ? q.p.y > yb + 3 : dx * dx + dy * dy + dz * dz > r * r) continue; const m = new Vector3(dx, dy, dz).normalize(), vn = q.v.dot(m); if (vn < 0) { q.v.addScaledVector(m, -1.35 * vn).multiplyScalar(.8); q.p.x = x; q.p.z = z; this.sound.impact(this.rho, this.c, this.dist(q.p), this.pan(q.p), Math.min(1, -vn / 9), false) } break }
+      const w = h.wall?.(q.p.x, q.p.y, q.p.z, STONE_R); if (w) { const vn = q.v.x * w[0] + q.v.z * w[1]; q.p.x += w[0] * w[2]; q.p.z += w[1] * w[2]; if (vn < 0) { q.v.x -= 1.4 * vn * w[0]; q.v.z -= 1.4 * vn * w[1]; q.v.multiplyScalar(.8); this.sound.impact(this.rho, this.c, this.dist(q.p), this.pan(q.p), Math.min(1, -vn / 9), false) } }
       if (!wet && q.p.y <= y + STONE_R * .8) {
         const e = .12, m = new Vector3(h.height(q.p.x - e, q.p.z) - h.height(q.p.x + e, q.p.z), 2 * e, h.height(q.p.x, q.p.z - e) - h.height(q.p.x, q.p.z + e)).normalize(), vn = q.v.dot(m); q.p.y = y + STONE_R * .8
         if (vn < 0) {

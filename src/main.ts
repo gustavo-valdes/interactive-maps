@@ -15,7 +15,7 @@ const SCENARIOS: ScenarioEntry[] = [
 ]
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
-const status = $('estado'), bar = $('avance'), start = $<HTMLButtonElement>('explorar'), tour = $<HTMLButtonElement>('recorrido'), vr = $<HTMLButtonElement>('vr'), intro = $('intro')
+const status = $('estado'), bar = $('avance'), start = $<HTMLButtonElement>('explorar'), tour = $<HTMLButtonElement>('recorrido'), palace = $<HTMLButtonElement>('topkapi'), vr = $<HTMLButtonElement>('vr'), intro = $('intro')
 
 async function boot() {
   const canvas = $<HTMLCanvasElement>('vista')
@@ -50,9 +50,11 @@ async function boot() {
 
   document.body.classList.add('listo'); status.textContent = ''
   const enter = () => { intro.hidden = true; document.body.classList.add('volando') }
-  start.disabled = tour.disabled = false
+  start.disabled = tour.disabled = palace.disabled = false
   start.onclick = enter
   tour.onclick = () => { enter(); (scenario as { startTour?: () => void }).startTour?.() }
+
+  palace.onclick = () => { enter(); (scenario as { visit?: (id: string) => void }).visit?.('topkapi') }
 
   const giro = $('giro'), motion = scenario as { toggleGyro?: () => void }
   if (Gyro.supported && motion.toggleGyro) { giro.hidden = false; giro.onclick = () => { enter(); motion.toggleGyro!() } }

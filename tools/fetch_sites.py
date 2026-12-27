@@ -2,7 +2,7 @@
 
 Uso, dentro de la carpeta de trabajo: python -I <ruta>/fetch_sites.py <recorte>
 Recortes: gale_dem gale_far gale_ortho mola moon_far moon_ortho merc_alb s2 terr atac_far2
-baker_near baker_dem baker_far jez_dem jez_ctx jez_ortho pluto_dem pluto_img io titan
+baker_near baker_dem baker_far top_dem top_near top_far jez_dem jez_ctx jez_ortho pluto_dem pluto_img io titan
 Se obtienen aparte: a11dtm.tif (NAC_DTM_APOLLO11, LROC), lm.glb (NASA 3D Resources, Apollo Lunar Module)
 y mercdem.tif (modelo global de Mercurio, 665 m, USGS), que se guarda en ../raw/.
 """
@@ -115,6 +115,49 @@ def baker_near():
 j['baker_near']=baker_near
 j['baker_dem']=lambda:tiles(*BK,(('bk_dnear',2560,14,1024),('bk_dfar',60000,11,1024)),.9985)
 j['baker_far']=lambda:mosaic('bk_far',*BK,[-73.5,-47.62,-72.05,-46.62],"2024-12-01T00:00:00Z/2026-04-15T00:00:00Z",6,100,2,(12,1,2,3))
+TK=(41.0128,28.9838)
+def top_dem():
+    # Copernicus DEM GLO-30: incluye edificios y árboles, que build_topkapi.py descuenta
+    from rasterio.warp import reproject,Resampling
+    from rasterio.transform import from_origin
+    crs=f'+proj=aeqd +lat_0={TK[0]} +lon_0={TK[1]} +datum=WGS84 +units=m'
+    for out,L,rs in(('tk_dnear',4000,Resampling.cubic),('tk_dfar',60000,Resampling.average)):
+        o=np.zeros((1024,1024),np.float32)
+        for la,lo in((41,28),(40,28),(41,29),(40,29)):
+            n=f'Copernicus_DSM_COG_10_N{la:02d}_00_E{lo:03d}_00_DEM'
+            with rasterio.open(f'/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/{n}/{n}.tif') as d:
+                t=np.zeros_like(o);reproject(rasterio.band(d,1),t,dst_transform=from_origin(-L,L,2*L/1024,2*L/1024),dst_crs=crs,resampling=rs);o=np.where(o!=0,o,t)
+        np.savez_compressed(out,a=o);print(out,o.min(),o.max())
+j['top_dem']=top_dem
+def top_near():
+    import json,urllib.request
+    from rasterio.warp import reproject,Resampling
+    from rasterio.transform import from_origin
+    q=json.dumps({"collections":["sentinel-2-l2a"],"ids":["S2A_35TPF_20260727_1_L2A"]}).encode()
+    f=json.load(urllib.request.urlopen(urllib.request.Request('https://earth-search.aws.element84.com/v1/search',q,{'content-type':'application/json'}),timeout=40))['features'][0];L,N=4000,1024;o=np.zeros((3,N,N),np.uint8)
+    with rasterio.open('/vsicurl/'+f['assets']['visual']['href']) as d: reproject(rasterio.band(d,[1,2,3]),o,dst_transform=from_origin(-L,L,2*L/N,2*L/N),dst_crs=f'+proj=aeqd +lat_0={TK[0]} +lon_0={TK[1]} +datum=WGS84 +units=m',resampling=Resampling.cubic)
+    np.savez_compressed('tk_near',a=o);print('tk_near',o.mean())
+j['top_near']=top_near
+def top_far():
+    # la escena con menos nubes de cada cuadrícula, y mejor si es completa
+    import json,urllib.request
+    from concurrent.futures import ThreadPoolExecutor
+    from rasterio.warp import reproject,Resampling
+    from rasterio.transform import from_origin
+    L,N=52000,1024
+    def g(t):
+        q=json.dumps({"collections":["sentinel-2-l2a"],"query":{"eo:cloud_cover":{"lt":4},"grid:code":{"eq":"MGRS-"+t}},"datetime":"2025-06-01T00:00:00Z/2026-09-15T00:00:00Z","limit":60}).encode()
+        F=[f for f in json.load(urllib.request.urlopen(urllib.request.Request('https://earth-search.aws.element84.com/v1/search',q,{'content-type':'application/json'}),timeout=40))['features'] if f['properties']['datetime'][5:7] in('06','07','08','09')]
+        if not F: return None
+        f=min(F,key=lambda f:f['properties']['eo:cloud_cover']*3+f['properties'].get('s2:nodata_pixel_percentage',0));o=np.zeros((3,N,N),np.uint8);print(t,f['id'])
+        with rasterio.open('/vsicurl/'+f['assets']['visual']['href'],overview_level=2) as d: reproject(rasterio.band(d,[1,2,3]),o,dst_transform=from_origin(-L,L,2*L/N,2*L/N),dst_crs=f'+proj=aeqd +lat_0={TK[0]} +lon_0={TK[1]} +datum=WGS84 +units=m',resampling=Resampling.cubic)
+        return o
+    out=np.zeros((3,N,N),np.uint8)
+    with ThreadPoolExecutor(6) as e:
+        for o in e.map(g,('35TPF','35TPE','35TNF','35TNE','35TQF','35TQE')):
+            if o is not None: out=np.where(out.max(0)>0,out,o)
+    np.savez_compressed('tk_far',a=out,L=L);print('tk_far',(out.max(0)>0).mean())
+j['top_far']=top_far
 JZ=(18.4425-260/R,77.4125+60/(R*np.cos(np.radians(18.44))))                     # 18,43811; 77,41357
 def jez(n,out,half,step=1):
     x,y=JZ[1]*R,JZ[0]*R;grab('mars2020_trn/'+n,out,x-half,x+half,y-half,y+half,step)

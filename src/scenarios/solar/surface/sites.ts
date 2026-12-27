@@ -9,7 +9,7 @@ export interface Air {
   cover?: { zenith: RGB; horizon: RGB; light: RGB; min?: number }
 }
 export interface Ground {
-  kind: 'mars' | 'moon' | 'mercury' | 'earth' | 'venus' | 'patagonia' | 'titan' | 'io' | 'enceladus' | 'pluto'
+  kind: 'mars' | 'moon' | 'mercury' | 'earth' | 'venus' | 'patagonia' | 'titan' | 'io' | 'enceladus' | 'pluto' | 'estambul'
   c?: [number, number]                     // semianchos de los mapas de color c y cm, m
   files: string[]                          // mapas de color, además de los de altura
   rough: number                            // amplitud del relieve fino generado, m
@@ -28,6 +28,8 @@ export interface Site {
   temp: string; press: string; air: Air | null; ground?: Ground; clouds?: Clouds; prop?: 'apolo' | 'venera'
   /** Posición del helicóptero Ingenuity, m. */
   heli?: [number, number]
+  /** Lugar construido; radio que se recorre a pie y en rover, m, y si se oyen aves. */
+  town?: 'topkapi'; zone?: number; birds?: boolean
 }
 
 export const SITES: Record<string, Site> = {
@@ -130,6 +132,17 @@ export const SITES: Record<string, Site> = {
     water: { kind: 'agua', body: [.62, .72, .74], clear: .75, wave: .62, speed: 4.2, block: 'La corriente es demasiado fuerte para seguir avanzando.' },
     plumes: { jet: false, list: [[-101, 29, 30, 13, 0.7], [-91, 59, 34, 16, 0.8], [-71, 84, 40, 19, 0.9], [-51, 109, 38, 18, 0.9], [-31, 124, 34, 14, 0.7], [-56, 49, 30, 13, 0.7], [-41, 29, 26, 10, 0.6], [-81, 109, 32, 13, 0.6]] },
     sound: { air: 1, wind: .3, pitch: 480, gust: .6, note: 'Salto, corriente y viento generados. El rugido aumenta al acercarte al salto.' },
+  },
+  topkapi: {
+    body: 'earth', lat: 41.0128, lon: 28.9838, name: 'Palacio de Topkapi, Estambul', short: 'Palacio de Topkapi', heading: 26.7, start: [-76.5, 201], ev: 1.35, adapt: .60, morning: 52, town: 'topkapi', zone: 470, birds: true,
+    text: 'Residencia principal de los sultanes otomanos hasta mediados del siglo XIX. Mehmed II la mandó construir después de tomar Constantinopla, y es museo desde abril de 1924. Tienes delante la Puerta de la Salutación.',
+    look: 'Cruza la puerta y sigue derecho por los cuatro patios. A la izquierda del segundo están el Consejo Imperial y la Torre de la Justicia; a la derecha, las cocinas. Al fondo, la terraza de mármol y el Quiosco de Bagdad miran al Cuerno de Oro. Puedes entrar en ambos.',
+    real: 'Real: planta y ubicación de los edificios (OpenStreetMap), relieve de unos 30 m, imagen Sentinel-2 de julio de 2026 y dos paneles de azulejos de İznik del siglo XVI fotografiados por el Museo Metropolitano. Estimado: alturas, fachadas, interiores, árboles y casas de la ciudad.',
+    temp: '3 a 29 °C', press: 'cerca de 1 atm',
+    air: { Hr: 8, br: [.0058, .0135, .0331], ab: [.0003, .0009, .00005], Hm: 1.3, bs: [.014, .014, .014], be: [.0155, .0155, .0155], g: [.76, .76, .76], ms: .05, top: 90 },
+    ground: { kind: 'estambul', files: ['c', 'cf', 'cm'], rough: .10, rocks: { n: 900, min: .05, max: .13, flat: .7, color: [.24, .22, .19], pow: 3 } },
+    water: { kind: 'agua', body: [.30, .42, .46], clear: .5, wave: .30, speed: 1.5, block: 'Aquí empieza el mar.' },
+    sound: { air: 1, wind: .20, pitch: 520, gust: .7, note: 'Brisa, mar lejano y aves, generados.' },
   },
   jezero: {
     body: 'mars', lat: 18.43811, lon: 77.41357, name: 'Delta del cráter Jezero', short: 'Delta de Jezero', heading: 306, start: [0, 0], ev: 1.45, adapt: .42, morning: 32,

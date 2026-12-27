@@ -54,9 +54,9 @@ describe('giroscopio en tierra', () => {
 describe('lugares nuevos', () => {
   const at = (id: string, ms: number) => { const s = SITES[id]; return sunElevation(s.body!, BY_ID[s.body!].parent, new Vector3(0, 1, 0).applyQuaternion(siteFrame(s.lat, s.lon, 1, 0).quat), ms) * 57.2958 }
   it('cada lugar pertenece a un astro existente y explica qué es real y cómo suena', () => {
-    const all = Object.values(SITES); expect(all.length).toBe(15); expect(new Set(all.map(s => s.short)).size).toBe(15)
+    const all = Object.values(SITES); expect(all.length).toBe(16); expect(new Set(all.map(s => s.short)).size).toBe(16)
     for (const s of all) { expect(BY_ID[s.body!], s.id).toBeTruthy(); expect(sitesOf(s.body!)).toContain(s); expect(s.real.length).toBeGreaterThan(40); expect(s.sound.note.length).toBeGreaterThan(20) }
-    expect(sitesOf('earth').map(s => s.id)).toEqual(['earth', 'baker']); expect(sitesOf('mars').map(s => s.id)).toEqual(['mars', 'jezero'])
+    expect(sitesOf('earth').map(s => s.id)).toEqual(['earth', 'baker', 'topkapi']); expect(sitesOf('mars').map(s => s.id)).toEqual(['mars', 'jezero'])
   })
   it('solo suena el viento donde hay aire', () => { for (const s of Object.values(SITES)) { if (!s.sound.air) expect(s.sound.wind, s.id).toBeUndefined(); if (s.body === 'moon' || s.body === 'mercury') expect(s.sound.air).toBe(0) } })
   // Referencia: en el río Baker (47,1° sur) el Sol culmina a 90 − (47,12 − 23,44) grados en el solsticio de diciembre

@@ -6,7 +6,7 @@ type Loop = { src: AudioBufferSourceNode; f: BiquadFilterNode; g: GainNode; p: S
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x)), KEY = 'sonido'
 const read = () => { try { return localStorage.getItem(KEY) !== 'no' } catch { return true } }
 /** Timbre de los pasos: frecuencia central (Hz), duración (s) e intensidad. */
-const STEP: Record<Ground['kind'] | 'plataforma', [number, number, number]> = { mars: [900, .10, .30], moon: [500, .1, .3], mercury: [600, .1, .3], earth: [1500, .10, .34], venus: [500, .09, .42], patagonia: [1900, .12, .30], titan: [700, .13, .42], io: [700, .1, .3], enceladus: [1500, .1, .2], pluto: [1300, .1, .25], plataforma: [330, .16, .42] }
+const STEP: Record<Ground['kind'] | 'plataforma', [number, number, number]> = { mars: [900, .10, .30], moon: [500, .1, .3], mercury: [600, .1, .3], earth: [1500, .10, .34], venus: [500, .09, .42], patagonia: [1900, .12, .30], titan: [700, .13, .42], io: [700, .1, .3], enceladus: [1500, .1, .2], pluto: [1300, .1, .25], estambul: [1250, .055, .30], plataforma: [330, .16, .42] }
 
 /**
  * Paisaje sonoro sintetizado en el navegador: no usa grabaciones. El viento, el agua y los truenos parten de ruido filtrado.
@@ -62,6 +62,8 @@ export class Sound {
     if (!this.bus) return; const c = this.ctx!, t = c.currentTime + at + .005, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner(); s.buffer = buf; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; p.pan.value = clamp(pan, -1, 1)
     g.gain.setValueAtTime(1e-4, t); g.gain.exponentialRampToValueAtTime(Math.max(2e-4, peak), t + attack); g.gain.exponentialRampToValueAtTime(1e-4, t + attack + decay); s.connect(f).connect(g).connect(p).connect(this.bus); s.start(t, Math.random() * 4); s.stop(t + attack + decay + .05)
   }
+  private bird = 1
+  private chirp(f: number, peak: number, pan: number, at: number) { if (!this.bus) return; const c = this.ctx!, t = c.currentTime + at + .01, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner(), d = .045 + Math.random() * .04; p.pan.value = clamp(pan, -1, 1); o.frequency.setValueAtTime(f * .86, t); o.frequency.linearRampToValueAtTime(f * 1.12, t + d * .35); o.frequency.linearRampToValueAtTime(f * .80, t + d); g.gain.setValueAtTime(1e-4, t); g.gain.exponentialRampToValueAtTime(peak, t + d * .3); g.gain.exponentialRampToValueAtTime(1e-4, t + d); o.connect(g).connect(p).connect(this.bus); o.start(t); o.stop(t + d + .02) }
   private blip(freq: number, peak: number, pan: number) {
     if (!this.bus) return; const c = this.ctx!, t = c.currentTime + Math.random() * .1 + .005, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner(), d = .03 + Math.random() * .06; p.pan.value = clamp(pan, -1, 1); o.frequency.setValueAtTime(freq, t); o.frequency.exponentialRampToValueAtTime(freq * (1.25 + Math.random() * .6), t + d)
     g.gain.setValueAtTime(1e-4, t); g.gain.exponentialRampToValueAtTime(peak, t + .006); g.gain.exponentialRampToValueAtTime(1e-4, t + d); o.connect(g).connect(p).connect(this.bus); o.start(t); o.stop(t + d + .02)
@@ -135,6 +137,8 @@ export class Sound {
       }
       this.set(this.rumble, (o.rumble ?? 0) * still * .5)
     }
+    // Gorriones: series cortas de trinos agudos, más frecuentes con luz
+    if (site.birds && foot && (this.bird -= dt) < 0) { const day = clamp(.12 + L.elevation * 5); this.bird = (.5 + Math.random() * 3.4) / day; const n = 1 + (Math.random() * 5 | 0), f = 2900 + Math.random() * 1700, p = Math.random() * 1.8 - .9, a = .004 + .012 * Math.random() ** 2; for (let i = 0; i < n; i++) this.chirp(f * (.92 + Math.random() * .16), a, p, i * (.10 + Math.random() * .07)) }
     // Gorgoteo del agua o crepitar de la lava en la orilla
     if (L.river && foot && (this.bubble -= dt) < 0) {
       const q = site.water!.kind, c = clamp(1 + (this.near.sd + 1) / (q === 'lava' ? 40 : 13)); this.bubble = q === 'agua' ? .05 + Math.random() * .12 : q === 'metano' ? .16 + Math.random() * .4 : .1 + Math.random() * .7
