@@ -20,7 +20,7 @@ export class Hud {
   private tags = new Map<BodyView, HTMLButtonElement>(); private stars: { e: HTMLElement; dir: Vector3 }[] = []
   private date = el('strong'); private rate = el('span'); private speed = el('strong'); private where = el('span')
   private pause = this.button('Pausar', () => this.s.togglePause()); private orbitBtn = this.button('Orbitar', () => this.s.orbit())
-  private power = el('input'); private powerBox!: HTMLElement; private jump = this.button('Saltar', () => this.s.landing.jump()); private tourBar = el('div', 'tour'); private snd!: HTMLButtonElement; private note = el('p', 'note'); private noteT = 0; private tick = -1e9
+  private power = el('input'); private powerBox!: HTMLElement; private jump = this.button('Saltar', () => this.s.landing.jump()); private stone = this.button('Tomar piedra', () => {}); private trial = this.button('Martillo y pluma', () => this.s.landing.toss?.experiment()); private side = el('div', 'side'); private flying = el('p', 'flying'); private tourBar = el('div', 'tour'); private snd!: HTMLButtonElement; private note = el('p', 'note'); private noteT = 0; private tick = -1e9
 
   constructor(private s: SolarScenario) {
     const top = el('header'), menu = el('details', 'menu')
@@ -41,7 +41,7 @@ export class Hud {
     for (const [t, f] of [['Próximo eclipse de Sol', () => s.eclipse('solar')], ['Próximo eclipse de Luna', () => s.eclipse('lunar')], ['Volver a la fecha actual', () => s.now()]] as [string, () => void][]) evBox.append(this.button(t, () => { ev.open = false; f() }))
     ev.append(evBox)
     const help = el('details', 'menu'); help.append(el('summary', '', 'Controles')); const h = el('div', 'pop keys')
-    for (const [k, t] of [['Arrastrar', 'mirar alrededor'], ['W A S D', 'avanzar y desplazarse'], ['R F', 'subir y bajar'], ['Q E', 'inclinar la nave'], ['Rueda', 'potencia de los motores'], ['Espacio', 'impulso ×4'], ['0 a 9', 'viajar al Sol o a un planeta'], ['O', 'entrar en órbita'], [', y .', 'ritmo del tiempo'], ['P', 'pausar'], ['L', 'aterrizar o despegar'], ['M', 'activar o silenciar el sonido'], ['H', 'ocultar la interfaz']]) { const r = el('div'); r.append(el('kbd', '', k), el('span', '', t)); h.append(r) }
+    for (const [k, t] of [['Arrastrar', 'mirar alrededor'], ['W A S D', 'avanzar y desplazarse'], ['R F', 'subir y bajar'], ['Q E', 'inclinar la nave'], ['Rueda', 'potencia de los motores'], ['Espacio', 'impulso ×4'], ['0 a 9', 'viajar al Sol o a un planeta'], ['O', 'entrar en órbita'], [', y .', 'ritmo del tiempo'], ['P', 'pausar'], ['L', 'aterrizar o despegar'], ['M', 'activar o silenciar el sonido'], ['E', 'tomar una piedra; mantén y suelta para lanzarla'], ['T', 'soltar un martillo y una pluma'], ['H', 'ocultar la interfaz']]) { const r = el('div'); r.append(el('kbd', '', k), el('span', '', t)); h.append(r) }
     h.append(el('p', '', 'En tierra: W A S D para caminar, Mayús para correr y Espacio para saltar.'))
     h.append(el('p', '', 'En el teléfono: un dedo para mirar o el giroscopio para hacerlo moviendo el equipo, dos dedos para ajustar la potencia y la palanca para avanzar. En visor VR: palanca izquierda para volar, derecha para girar y subir, gatillo para elegir.'))
     const cr = el('p', '', 'Fuentes: ')
@@ -63,13 +63,23 @@ export class Hud {
     const r2 = el('div', 'read'); r2.append(this.speed, this.where); const p = el('label', 'power'); p.append(el('span', '', 'Potencia'), this.power); this.powerBox = p; eng.append(r2, p, this.orbitBtn); foot.append(clock, eng)
 
     this.note.setAttribute('role', 'status')
-    this.root.append(this.labels, top, this.dests, this.card, this.tourBar, this.note, foot, this.stick()); this.jump.classList.add('jump'); this.jump.hidden = true; this.root.append(this.jump); if (Gyro.supported) this.root.append(this.gyro()); s.ctx.ui.append(this.root)
+    this.root.append(this.labels, top, this.dests, this.card, this.tourBar, this.note, foot, this.stick(), this.flying); this.jump.classList.add('jump'); this.jump.hidden = this.stone.hidden = this.trial.hidden = true; this.throwing(); this.flying.setAttribute('aria-hidden', 'true')
+    this.side.append(this.jump, this.stone, this.trial); if (Gyro.supported) this.side.append(this.gyro()); this.root.append(this.side); s.ctx.ui.append(this.root)
     for (const b of s.bodies) { const t = el('button', 'tag' + (b.data.parent ? ' minor' : ''), b.data.name); t.tabIndex = -1; t.style.setProperty('--c', b.data.color); t.onclick = () => s.select(b); this.tags.set(b, t); this.labels.append(t) }
     for (const c of s.constellationDirs()) { const e = el('i', 'con', c.name); this.stars.push({ e, dir: c.dir }); this.labels.append(e) }
     this.sync()
   }
   private button(t: string, f: () => void) { const b = el('button', '', t); b.type = 'button'; b.onclick = f; return b }
 
+  /** Un toque toma la piedra; mantener presionado acumula fuerza y al soltar se lanza. */
+  private throwing() {
+    const b = this.stone, t = () => this.s.landing.toss; b.classList.add('stone'); let down = false
+    b.onpointerdown = e => { b.setPointerCapture(e.pointerId); if (t()?.held) { down = true; t()!.charge(true) } }
+    b.onpointerup = () => { if (down) { down = false; t()?.charge(false) } else this.s.takeStone() }
+    b.onpointercancel = () => { if (down) { down = false; t()?.charge(false) } }
+    b.onclick = e => { if (e.detail !== 0) return; const q = t(); if (q?.held) q.launch(11, 0); else this.s.takeStone() }          // teclado y lectores de pantalla
+    b.oncontextmenu = e => e.preventDefault()
+  }
   private gyro() {
     const g = this.s.ctx.input.gyro, b = this.button('Usar giroscopio', () => this.s.toggleGyro()); b.classList.add('gyro')
     g.onChange = () => { b.textContent = g.active ? 'Detener giroscopio' : 'Usar giroscopio'; b.classList.toggle('on', g.active) }
@@ -130,7 +140,7 @@ export class Hud {
   toggleUi() { this.root.classList.toggle('clean'); if (this.root.classList.contains('clean')) this.notice('Interfaz oculta. Presiona H para mostrarla.') }
   sync() {
     const s = this.s; this.pause.textContent = s.paused ? 'Continuar' : 'Pausar'; this.orbitBtn.textContent = s.flight.mode === 'órbita' ? 'Salir de la órbita' : 'Orbitar'; this.orbitBtn.classList.toggle('on', s.flight.mode === 'órbita')
-    const on = s.landing.active; this.orbitBtn.hidden = this.powerBox.hidden = on; this.jump.hidden = !s.landing.landed; this.root.classList.toggle('tierra', on)
+    const on = s.landing.active; this.orbitBtn.hidden = this.powerBox.hidden = on; this.jump.hidden = !s.landing.landed; const q = s.landing.toss; this.stone.hidden = this.trial.hidden = !q; this.stone.textContent = q?.held ? 'Lanzar' : 'Tomar piedra'; this.trial.disabled = !!q?.dropping; this.root.classList.toggle('tierra', on)
     this.tourBar.replaceChildren(); if (s.tour) this.tourBar.append(el('span', '', `Recorrido: ${s.tour.i + 1} de ${TOUR.length}`), this.button('Siguiente', () => s.nextStop()), this.button('Terminar', () => s.endTour()))
   }
 
@@ -139,6 +149,7 @@ export class Hud {
     const s = this.s, f = s.flight
     if (f.mode !== this.lastMode) { this.lastMode = f.mode; this.sync() }
     if (this.note.textContent && performance.now() > this.noteT) this.note.textContent = ''
+    const q = s.landing.toss; this.stone.style.setProperty('--p', String(q?.power ?? 0)); if (this.flying.textContent !== (q?.live ?? '')) { if (!this.flying.textContent) this.note.textContent = ''; this.flying.textContent = q?.live ?? '' }
     if (performance.now() - this.tick > 110) {
       this.tick = performance.now()
       this.date.textContent = `${dateText(s.time)}, ${timeText(s.time)}`

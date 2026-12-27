@@ -16,13 +16,19 @@ export class Input {
   onTap: (ndc: Vector2) => void = () => {}
   onHover: (ndc: Vector2 | null) => void = () => {}
   onKey: (code: string) => void = () => {}
+  onKeyUp: (code: string) => void = () => {}
+  /** Gesto sobre un objeto: si `onGrab` lo acepta, el puntero mueve el objeto y no la vista. */
+  onGrab: (ndc: Vector2, ms: number) => boolean = () => false
+  onDrag: (ndc: Vector2, ms: number) => void = () => {}
+  onDrop: (ok: boolean) => void = () => {}
+  onXRHold: (ray: Ray, hand: number, down: boolean) => void = () => {}
   onXRSelect: (ray: Ray, hand: number) => void = () => {}
   onXRButton: (hand: 'left' | 'right', button: number) => void = () => {}
   onFrame: (() => void) | null = null
   hands: Hand[] = []
   gyro = new Gyro()
   private keys = new Set<string>()
-  private snapped = false
+  private snapped = false; private grab = -1
   private touchMove = new Vector2()
   private pointers = new Map<number, { x: number; y: number; x0: number; y0: number; t: number }>()
   private off = new AbortController()
@@ -38,13 +44,15 @@ export class Input {
       if (!e.repeat) this.onKey(e.code)
       this.keys.add(e.code)
     }, o)
-    addEventListener('keyup', e => this.keys.delete(e.code), o)
-    addEventListener('blur', () => { this.keys.clear(); this.pointers.clear() }, o)
+    addEventListener('keyup', e => { this.keys.delete(e.code); this.onKeyUp(e.code) }, o)
+    addEventListener('blur', () => { this.keys.clear(); this.pointers.clear(); if (this.grab >= 0) { this.grab = -1; this.onDrop(false) } }, o)
     el.addEventListener('pointerdown', e => {
       el.setPointerCapture(e.pointerId); (document.activeElement as HTMLElement | null)?.blur?.()
+      if (this.grab < 0 && !this.pointers.size && this.onGrab(this.ndc(e), e.timeStamp)) { this.grab = e.pointerId; return }
       this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: e.timeStamp })
     }, o)
     el.addEventListener('pointermove', e => {
+      if (e.pointerId === this.grab) return this.onDrag(this.ndc(e), e.timeStamp)
       const p = this.pointers.get(e.pointerId)
       if (!p) { if (e.pointerType === 'mouse') this.onHover(this.ndc(e)); return }
       const k = 2.1 * Math.tan(this.camera.fov * Math.PI / 360) / el.clientHeight
@@ -57,6 +65,7 @@ export class Input {
       p.x = e.clientX; p.y = e.clientY
     }, o)
     const up = (e: PointerEvent) => {
+      if (e.pointerId === this.grab) { this.grab = -1; if (e.type === 'pointerup') this.onDrag(this.ndc(e), e.timeStamp); this.onDrop(e.type === 'pointerup'); return }
       const p = this.pointers.get(e.pointerId); this.pointers.delete(e.pointerId)
       if (e.type === 'pointerup' && p && Math.hypot(p.x - p.x0, p.y - p.y0) < 6 && e.timeStamp - p.t < 450) this.onTap(this.ndc(e))
     }
@@ -69,6 +78,7 @@ export class Input {
       c.addEventListener('connected', e => { hand.source = e.data })
       c.addEventListener('disconnected', () => { hand.source = null })
       c.addEventListener('select', () => this.onXRSelect(this.handRay(i), i))
+      c.addEventListener('selectstart', () => this.onXRHold(this.handRay(i), i, true)); c.addEventListener('selectend', () => this.onXRHold(this.handRay(i), i, false))
       rig.add(obj); this.hands.push(hand)
     }
   }

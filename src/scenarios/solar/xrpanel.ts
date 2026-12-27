@@ -27,7 +27,19 @@ export class XRPanel {
     }
   }
   enter(on: boolean) { this.root.visible = on; this.mesh.visible = on; this.rays.forEach(r => r.visible = on); this.labels.forEach(l => l.visible = false); this.draw() }
-  show(on: boolean) { this.mesh.visible = on; this.draw() }
+  /** Letrero breve frente a la vista, visible aunque el panel esté oculto. */
+  private sign: Mesh | null = null; private signT = 0
+  toast(t: string) {
+    if (!this.root.visible) return
+    const k = document.createElement('canvas'); k.width = 1100; k.height = 150; const c = k.getContext('2d')!; c.font = '500 36px "Barlow", sans-serif'; const l = wrap(c, t, 1020).slice(0, 2)
+    c.fillStyle = 'rgba(12,12,14,.8)'; c.beginPath(); c.roundRect(0, 0, 1100, 150, 24); c.fill(); c.fillStyle = INK; c.textAlign = 'center'; l.forEach((x, i) => c.fillText(x, 550, l.length > 1 ? 64 + i * 46 : 88))
+    if (!this.sign) { this.sign = new Mesh(new PlaneGeometry(1.1, .15), new MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false })); this.sign.position.set(0, .34, -1.7); this.sign.renderOrder = 62; this.root.add(this.sign) }
+    const m = this.sign.material as MeshBasicMaterial; m.map?.dispose(); m.map = new CanvasTexture(k); m.map.colorSpace = SRGBColorSpace; m.needsUpdate = true; this.sign.visible = true; this.signT = 9
+  }
+  private veiled = false
+  /** Oculta el panel mientras cae algo que quedaría detrás. */
+  veil(on: boolean) { if (on && this.mesh.visible) { this.veiled = true; this.mesh.visible = false } else if (!on && this.veiled) { this.veiled = false; this.mesh.visible = true; this.draw() } }
+  show(on: boolean) { this.veiled = false; this.mesh.visible = on; this.draw() }
 
   private hit(r: Ray) {
     if (!this.root.visible || !this.mesh.visible) return null
@@ -37,6 +49,7 @@ export class XRPanel {
     return x < 0 || x > 1 || y < 0 || y > 1 ? null : { x: x * W, y: y * H, k }
   }
   private at(p: { x: number; y: number }) { return this.btns.findIndex(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) }
+  over(r: Ray) { return !!this.hit(r) }
   press(r: Ray) { const p = this.hit(r); if (!p) return false; const i = this.at(p); if (i >= 0) { this.btns[i].run(); this.draw() } return true }
 
   draw() {
@@ -57,7 +70,8 @@ export class XRPanel {
     if (L.active && sel === L.body) {
       const i = L.site!; c.fillStyle = INK; F(54, 600, 'Barlow Condensed'); c.fillText(i.name, 500, 98, 860); c.fillStyle = DIM; F(28); c.fillText(L.landed ? sel!.data.name : L.status, 500, 142)
       c.fillStyle = INK; F(29); let y = 192; for (const l of wrap(c, i.text, 850).slice(0, 5)) { c.fillText(l, 500, y); y += 38 }
-      ;(['amanecer', 'mediodía', 'atardecer', 'noche'] as Moment[]).forEach((m, k) => btn(500 + k * 216, 396, 204, 58, m[0].toUpperCase() + m.slice(1), () => L.moment(m))); { const o = sitesOf(sel!.data.id).filter(x => x !== i); btn(500, 464, 420, 50, L.landed ? 'Despegar' : 'Cancelar', () => L.leave(), true); o.forEach((x, j) => btn(932 + j * 432, 464, 420, 50, `Ir a: ${x.short}`, () => s.land(sel!, x.id))) }
+      ;(['amanecer', 'mediodía', 'atardecer', 'noche'] as Moment[]).forEach((m, k) => btn(500 + k * 216, 396, 204, 58, m[0].toUpperCase() + m.slice(1), () => L.moment(m))); { const o = sitesOf(sel!.data.id).filter(x => x !== i); const t = L.toss, n = 1 + o.length + (t ? 1 : 0), w = Math.min(420, (856 - 12 * (n - 1)) / n), at = (k: number) => 500 + k * (w + 12); btn(at(0), 464, w, 50, L.landed ? 'Despegar' : 'Cancelar', () => L.leave(), true); if (t) btn(at(1), 464, w, 50, 'Martillo y pluma', () => t.experiment()); o.forEach((x, j) => btn(at(n - o.length + j), 464, w, 50, `Ir a: ${x.short}`, () => s.land(sel!, x.id)))
+      if (t) { c.fillStyle = t.live || t.msg ? ACC : DIM; F(25, 500); let yy = 664; for (const l of wrap(c, t.live || t.msg || 'Con el gatillo tomas una piedra. Mueve el brazo y suéltalo para lanzarla.', 860).slice(0, 2)) { c.fillText(l, 500, yy); yy += 30 } } }
     } else if (sel) {
       c.fillStyle = INK; F(66, 600, 'Barlow Condensed'); c.fillText(sel.data.name, 500, 98)
       c.fillStyle = DIM; F(28); c.fillText(`${distance(Math.max(0, sel.dist - sel.data.R))} de la nave`, 500, 142)
@@ -72,6 +86,7 @@ export class XRPanel {
   }
 
   update(dt: number) {
+    if (this.sign?.visible && (this.signT -= dt) < 0) this.sign.visible = false; if (this.veiled && !this.s.landing.toss?.dropping) this.veil(false)
     let hot = -1
     this.s.ctx.input.hands.forEach((h, i) => {
       if (!h.source) { this.rays[i].visible = false; return }

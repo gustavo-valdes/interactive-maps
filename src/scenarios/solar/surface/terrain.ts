@@ -200,7 +200,10 @@ export function groundMaterial(kind: Ground['kind'], u: Record<string, IUniform>
 }
 
 // --- terreno -------------------------------------------------------------------------
+/** Piedra suelta que se puede recoger. */
+export interface Pebble { x: number; y: number; z: number; s: number; gone: boolean; take(): void }
 export class Terrain {
+  pebbles: Pebble[] = []
   group = new Group(); rocks: { x: number; z: number; r: number }[] = []
   private tex: Texture[] = []; private near!: HeightMap; private far!: HeightMap; private shade: Shade[] = []; private mats: MeshLambertMaterial[] = []; river: River | null = null
   constructor(private g: Ground, private R: number, private u: Record<string, IUniform>, private air: boolean, private mobile: boolean, private wet = false) {}
@@ -283,15 +286,17 @@ export class Terrain {
 
   private scatter(clear: [number, number, number][]) {
     const c = this.g.rocks, r = rng(77), n = Math.round(c.n * (this.mobile ? .5 : 1)), mat = this.mat(true), M = new Matrix4(), q = new Quaternion(), e = new Quaternion(), up = new Vector3(0, 1, 0), S = new Vector3(), O = new Vector3()
-    const kinds = [0, 1, 2, 3].map(i => rock(i, i === 3 ? 3 : this.mobile ? 1 : 2, c.round)), list: Matrix4[][] = kinds.map(() => [])
+    const kinds = [0, 1, 2, 3].map(i => rock(i, i === 3 ? 3 : this.mobile ? 1 : 2, c.round)), list: Matrix4[][] = kinds.map(() => []), small: { k: number; j: number; p: Pebble }[] = []
     for (let i = 0; i < n; i++) {
       const a = r() * 6.2832, d = 2 + 210 * r() ** .72, x = Math.cos(a) * d, z = Math.sin(a) * d, s = Math.min(c.max, c.min / (1 - r()) ** (1 / c.pow)), y = this.height(x, z)
       if (clear.some(k => Math.hypot(k[0] - x, k[1] - z) < k[2] + s) || noise(x / 17, z / 17) < -.12 + .3 * r() - .15) continue
       if (this.river) { const q = this.river.at(x, z).sd; if (q > (this.g.kind === 'io' ? -1.6 : .35 + s * 1.2) || q < -34 && this.g.kind === 'patagonia' && r() < .72) continue }
       q.setFromAxisAngle(up, r() * 6.2832).multiply(e.setFromAxisAngle(O.set(r() - .5, 0, r() - .5).normalize(), r() * .5)); S.set(s * (.75 + .5 * r()), s * c.flat * (.7 + .6 * r()), s * (.75 + .5 * r()))
-      list[s > .45 ? 3 : i % 3].push(M.clone().compose(O.set(x, y + S.y * .22, z), q, S)); if (s > .4) this.rocks.push({ x, z, r: s * .55 })
+      list[s > .45 ? 3 : i % 3].push(M.clone().compose(O.set(x, y + S.y * .22, z), q, S)); if (s > .4) this.rocks.push({ x, z, r: s * .55 }); if (s < .3) small.push({ k: i % 3, j: list[i % 3].length - 1, p: { x, y: y + S.y * .22, z, s, gone: false, take() {} } })
     }
-    kinds.forEach((g, i) => { const m = new InstancedMesh(g, mat, list[i].length); list[i].forEach((k, j) => m.setMatrixAt(j, k)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m) })
+    kinds.forEach((g, i) => { const m = new InstancedMesh(g, mat, list[i].length); list[i].forEach((k, j) => m.setMatrixAt(j, k)); m.castShadow = m.receiveShadow = true; m.frustumCulled = false; this.group.add(m)
+      for (const o of small) if (o.k === i) o.p.take = () => { o.p.gone = true; m.setMatrixAt(o.j, M.makeScale(0, 0, 0)); m.instanceMatrix.needsUpdate = true }
+    }); this.pebbles = small.map(o => o.p)
   }
   private async plant(id: string, start: [number, number, number]) {
     const b = await bitmap(id + '_c'), n = b.width, k = document.createElement('canvas'); k.width = k.height = n; const g = k.getContext('2d', { willReadFrequently: true })!; g.drawImage(b, 0, 0); const d = g.getImageData(0, 0, n, n).data, L = this.near.m.L
@@ -304,7 +309,7 @@ export class Terrain {
 }
 
 /** Roca irregular a partir de un icosaedro cortado por planos y deformado con ruido. */
-function rock(seed: number, detailLevel: number, round = false) {
+export function rock(seed: number, detailLevel: number, round = false) {
   const g = new IcosahedronGeometry(.5, detailLevel), p = g.attributes.position as BufferAttribute, r = rng(seed * 31 + 9), v = new Vector3(), cuts = Array.from({ length: 9 }, () => ({ n: new Vector3(r() - .5, r() - .5, r() - .5).normalize(), d: round ? .42 + r() * .07 : .3 + r() * .13 }))
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i); for (const c of cuts) { const k = v.dot(c.n) - c.d; if (k > 0) v.addScaledVector(c.n, -k * .92) }

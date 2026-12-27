@@ -24,6 +24,7 @@
 | Asteroides | [JPL Small-Body Database](https://ssd-api.jpl.nasa.gov/doc/sbdb_query.html) | Datos públicos |
 | Elementos y vectores de lunas y planetas | [JPL Solar System Dynamics](https://ssd.jpl.nasa.gov/) y Horizons | Datos públicos |
 | Cifras de las fichas | [NASA Planetary Fact Sheet](https://nssdc.gsfc.nasa.gov/planetary/factsheet/) y [JPL Satellite Physical Parameters](https://ssd.jpl.nasa.gov/sats/phys_par/) | Datos públicos |
+| Experimento del martillo y la pluma | [NASA NSSDC](https://nssdc.gsfc.nasa.gov/planetary/lunar/apollo_15_feather_drop.html): martillo de 1,32 kg y altura aproximada de 1,6 m. La misma página advierte que la masa publicada de la pluma parece errónea; aquí se usa una velocidad de caída estimada | Datos públicos; los objetos son de elaboración propia |
 | Sonido ambiental | Sintetizado por la aplicación; no usa grabaciones | Elaboración propia |
 | three.js, astronomy-engine | npm | MIT |
 | Barlow y Barlow Condensed | Fontsource | OFL 1.1 |

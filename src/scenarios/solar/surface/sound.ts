@@ -71,6 +71,20 @@ export class Sound {
     for (let i = 0; i < 6; i++) this.burst(this.brown, 'lowpass', 150 * k + 50 + Math.random() * 60, .5, (.95 - i * .1) * k * (.6 + Math.random() * .5), .05 + Math.random() * .25, 1.6 + Math.random() * 2.4, pan * .7, d + i * (.35 + Math.random() * .5))
   }
 
+  private get awake() { return this.on && !!this.bus && this.ctx?.state === 'running' }
+  /** Golpe de un objeto. El sonido tarda en llegar; sin aire, solo se siente por las botas lo que cae muy cerca. */
+  impact(rho: number, c: number, d: number, pan: number, k: number, ice: boolean) {
+    if (!this.awake || k < .03) return
+    if (rho < 1e-3) { if (d < 3.5) this.burst(this.brown, 'lowpass', 120, .7, .5 * k * (1 - d / 3.5), .006, .12); return }
+    const a = Math.min(1, .35 + rho * .6) * k / (1 + d * .09), at = d / c; if (a < .004) return
+    this.burst(this.brown, 'lowpass', 260, .7, 1.1 * a, .004, .10, pan, at); this.burst(this.white, 'bandpass', (ice ? 2600 : 1500) / (1 + d * .02), 1.2, .5 * a, .002, .05, pan, at)
+  }
+  splash(c: number, d: number, pan: number, k: number, thick: boolean) {
+    if (!this.awake || !c) return; const a = k / (1 + d * .06), at = d / c, f = thick ? .55 : 1
+    this.burst(this.brown, 'lowpass', 420 * f, .6, .9 * a, .012, .22, pan, at); this.burst(this.white, 'bandpass', 1500 * f, .6, .5 * a, .02, thick ? .7 : .42, pan, at + .02)
+  }
+  whoosh(rho: number, v: number) { if (this.awake && rho > .005) this.burst(this.white, 'bandpass', 500 + v * 45, 1.4, Math.min(.16, .012 * v) * Math.min(1, .3 + rho), .05, .16) }
+
   /** Acerca el sonido del cauce al oído: suma la corriente cercana ponderada por velocidad, espuma y distancia. */
   private listen(L: Landing, yaw: number) {
     const v = L.river!, e = L.eye; let g = 0, sx = 0, sz = 0

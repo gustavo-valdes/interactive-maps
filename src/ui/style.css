@@ -85,9 +85,13 @@ input[type=date]::-webkit-calendar-picker-indicator{margin:0;opacity:.9;cursor:p
 .note:empty{display:none}
 .stick{display:none;position:absolute;left:22px;bottom:178px;width:112px;height:112px;border-radius:50%;border:1px solid var(--line);background:rgba(243,239,232,.07);touch-action:none}
 .stick div{position:absolute;inset:32px;border-radius:50%;background:rgba(243,239,232,.5)}
-.gyro{position:absolute;right:var(--g);bottom:178px;background:var(--pane)}.gyro.on{background:var(--ink)}
-.jump{position:absolute;right:var(--g);bottom:178px;display:none;background:var(--pane);min-height:46px}
-@media (pointer:coarse){.jump{display:block}.tierra .gyro{bottom:236px}}
+.hud .side{pointer-events:none}.side{position:absolute;right:var(--g);bottom:178px;z-index:1;display:flex;flex-direction:column-reverse;align-items:stretch;gap:9px}.side button{background:var(--pane);pointer-events:auto}.side .gyro.on{background:var(--ink)}
+.side .jump{display:none}.side button:disabled{opacity:.5}
+.side .stone{--p:0;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;background:linear-gradient(90deg,var(--acc) calc(var(--p)*100%),transparent 0),var(--pane)}
+.hud{user-select:none;-webkit-user-select:none}.card .body{user-select:text;-webkit-user-select:text}
+.hud .flying{pointer-events:none}.flying{position:absolute;left:50%;top:21%;transform:translateX(-50%);margin:0;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap;text-shadow:0 0 4px #000,0 0 12px #000;pointer-events:none}.flying:empty{display:none}
+@media (min-width:861px) and (min-height:501px){.side{right:auto;left:calc(50% - 90px);transform:translateX(-50%);bottom:84px;flex-direction:row}}
+@media (pointer:coarse){.side .jump:not([hidden]){display:block}.side button{min-height:46px}}
 .tierra header>button,.tierra summary,.tierra .ctl>*,.tierra input[type=date]{background:rgba(12,12,14,.62)}.tierra .menu[open] summary{background:var(--ink)}.tierra .read{text-shadow:0 0 4px #000,0 0 10px #000}
 .clean>*:not(.note){display:none!important}
 .only-small{display:none}
@@ -106,16 +110,17 @@ input[type=date]::-webkit-calendar-picker-indicator{margin:0;opacity:.9;cursor:p
   .card .body{display:none;grid-column:1/-1}.card.open .body{display:block}
   .hud footer{flex-direction:column;align-items:stretch;gap:9px}
   .clock,.engine{justify-content:space-between}.engine .read{text-align:left;order:0}.read strong{font-size:14px}.read span{font-size:13px}.clock .read{text-align:right}
-  .stick{bottom:272px}.gyro,.jump{bottom:272px}.tierra .gyro{bottom:326px}.note{left:50%;top:68px;width:max-content}
+  .stick{bottom:272px}.side{bottom:272px}.note{left:50%;top:68px;width:max-content}
   .power input{width:74px}
-  .card.open~.stick,.card.open~.gyro,.card.open~.jump{display:none}
+  .card.open~.stick,.card.open~.side,.card.open~.flying{display:none}
 }
 /* Teléfono apaisado */
 @media (max-height:500px){
   .hud footer{flex-direction:row;align-items:center;padding-top:20px;padding-bottom:max(12px,env(safe-area-inset-bottom,0px))}.power{display:none}.clock .read{text-align:left}
   .card{left:auto;width:320px;bottom:76px;max-height:calc(100% - 150px)}.card .kind{display:none}
   .stick{bottom:84px;width:104px;height:104px}.stick div{inset:30px}
-  .gyro,.tierra .gyro{bottom:auto;top:66px}.jump{right:auto;left:150px;bottom:84px}
+  .flying{left:auto;right:var(--g);top:76px;transform:none}
+  .side{right:auto;left:140px;bottom:84px;flex-flow:row wrap;max-width:calc(100vw - 490px);gap:7px}.side button{min-height:40px;padding:0 10px;font-size:14px}
   .note{left:var(--g);transform:none;max-width:calc(100vw - 390px);font-size:14px}
   #intro{padding-bottom:20px}#intro h1{font-size:52px}#intro p{margin:8px 0 14px}#nota-vr{margin-top:10px!important}
 }

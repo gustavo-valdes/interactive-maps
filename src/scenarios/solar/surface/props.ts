@@ -3,7 +3,7 @@ import { BASE } from './terrain'
 import { SKY_GLSL } from './skylight'
 
 /** Material de los objetos: luces de three.js con la misma exposición y el mismo aire que el terreno. */
-function material(u: Record<string, IUniform>, air: boolean, o: ConstructorParameters<typeof MeshPhongMaterial>[0]) {
+export function material(u: Record<string, IUniform>, air: boolean, o: ConstructorParameters<typeof MeshPhongMaterial>[0]) {
   const m = new MeshPhongMaterial(o)
   const foil = !!o?.vertexColors                              // láminas aislantes arrugadas
   m.onBeforeCompile = s => {

@@ -9,6 +9,7 @@ import { Panorama } from './panorama'
 import { apollo, DECK, platform, venera } from './props'
 import { plumes, type Plume } from './plumes'
 import { SITES, sitesOf, type Site } from './sites'
+import { Toss } from './toss'
 import { skyDome } from './skydome'
 import { E0, SkyLight } from './skylight'
 import { lights, Terrain } from './terrain'
@@ -49,7 +50,7 @@ export function findSun(f: (ms: number) => number, from: number, day: number, ta
 /** Entorno de un sitio: relieve o nubes, cielo, luces y objetos. */
 class World {
   root = new Group(); u: Record<string, IUniform>; light: SkyLight; terrain?: Terrain; dome?: Mesh; sea?: Mesh; pan?: Panorama; storm?: Lightning; lamps: ReturnType<typeof lights>
-  ready = false; progress = 0; failed = false; blocks: { x: number; z: number; r: number }[] = []
+  ready = false; progress = 0; failed = false; blocks: { x: number; z: number; r: number }[] = []; toss: Toss | null = null
   constructor(public site: Site, public b: BodyView, private mobile: boolean) {
     const a = site.air, k = (i: number) => a ? a.br[i] + (a.ab?.[i] ?? 0) + a.be[i] : 0
     this.light = new SkyLight(a, b.data.R)
@@ -73,6 +74,8 @@ class World {
       if (site.water && tile) { const v = this.terrain.river!, g = await waterMesh(v, (x, z) => this.height(x, z), b.data.R, this.mobile); this.root.add(waterSurface(g, waterMaterial(site.water, u, tile, site.ground!.files.includes('c'), !!site.air))) }
       if (site.plumes && tile) { const p: Plume[] = site.plumes.list.map(([x, z, w, h, a]) => ({ x, y: this.height(x, z) - (site.plumes!.jet ? 14 : 1), z, w, h, a })); this.root.add(plumes(p, u, tile, site.plumes.jet, !!site.air)) }
       if (site.prop) { const o = site.prop === 'apolo' ? await apollo(u) : venera(u); o.position.y = this.height(0, 0) + (site.prop === 'apolo' ? -.06 : -.05); o.rotation.y = site.prop === 'apolo' ? .3 : .6; this.root.add(o) }
+      const self = this, eye = s.landing.eye; this.toss = new Toss({ site, g: b.data.gm / b.data.R ** 2 * 1000, eye, root: this.root, u, blocks: this.blocks, pebbles: this.terrain.pebbles, height: (x, z) => self.height(x, z), depth: (x, z) => self.depth(x, z) }, s.sound)
+      this.toss.onMessage = t => { s.hud.notice(t); s.panel.toast(t) }; this.toss.onState = () => { s.hud.sync(); if (this.toss!.dropping) s.panel.veil(true); s.panel.draw() }
     }
     if (site.air) { this.dome = skyDome(u, !!site.clouds, !!site.air.cover); this.root.add(this.dome) }
     s.ctx.renderer.shadowMap.enabled = true; this.progress = .95; this.root.visible = true
@@ -100,6 +103,7 @@ export class Landing {
   get active() { return this.phase !== 'no' && this.phase !== 'viaje' }
   get landed() { return this.phase === 'suelo' }
   get river() { return this.w?.terrain?.river ?? null }
+  get toss() { return this.landed ? this.w?.toss ?? null : null }
   get airborne() { return this.air }
   /** Profundidad del líquido bajo los pies, m. */
   depth() { return this.w?.depth(this.eye.x, this.eye.z) ?? -9 }
@@ -186,7 +190,16 @@ export class Landing {
     if (this.phase === 'descenso') this.descend(dt, xr); else if (this.phase === 'ascenso') this.ascend(xr); else this.walk(dt, xr)
     if (this.phase === 'no') return
     f.pos.copy(b.pos).add(f.offset); f.speed = 0; this.environment(dt)
+    if (w.toss) { if (!this.landed) w.toss.release(); this.handle(w.toss, dt, xr) }
   }
+  /** Traspasa a los objetos la orientación de la vista y, con visor, la posición de las manos. */
+  private handle(t: Toss, dt: number, xr: boolean) {
+    const c = this.s.ctx, rig = this.Sq.clone().invert().multiply(this.s.flight.quat), hands = xr ? c.input.hands.map(h => h.source ? h.obj.position.clone().applyQuaternion(rig).add(this.eye) : null) : []
+    if (t.ready && !xr && !c.input.gyro.active) this.pitch += ((c.camera.aspect < 1 ? -.5 : innerHeight < 500 ? -.38 : -.3) - this.pitch) * (1 - Math.exp(-dt * 4))         // encuadra la caída
+    t.update(dt, xr ? rig.multiply(tq.setFromRotationMatrix(c.camera.matrix)) : rig.multiply(c.camera.quaternion), c.camera, hands, xr ? (c.renderer.xr.getBaseLayer() as XRWebGLLayer | null)?.framebufferHeight ?? 1700 : c.renderer.domElement.height); t.flush()
+  }
+  /** Dirección de la escena llevada al marco del lugar. */
+  inSite(dir: Vector3) { return dir.clone().applyQuaternion(this.Sq.clone().invert()) }
   private get up() { return Y.clone().applyQuaternion(this.frame.quat) }
   private local(eye: Vector3) { return eye.clone().divideScalar(1000).applyQuaternion(this.frame.quat).add(this.frame.pos) }           // marco del sitio (m) → marco del astro (km)
   private place(local: Vector3) { this.s.flight.offset.copy(local).applyQuaternion(this.body!.quat) }

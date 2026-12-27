@@ -57,10 +57,13 @@ export class SolarScenario implements Scenario {
     this.select(e)
 
     const inp = ctx.input; for (const e of ['pointerup', 'touchend', 'keydown']) addEventListener(e, () => this.sound.unlock(), { passive: true })
-    inp.onTap = n => { const b = this.pick(this.screenRay(n), .02); if (b) this.select(b) }
-    inp.onHover = n => { ctx.renderer.domElement.style.cursor = n && this.pick(this.screenRay(n), .012) ? 'pointer' : '' }
+    inp.onTap = n => { const t = this.landing.toss; if (t?.tap(this.landing.inSite(this.screenRay(n).dir))) return; const b = this.pick(this.screenRay(n), .02); if (b) this.select(b) }
+    inp.onHover = n => { ctx.renderer.domElement.style.cursor = n && (this.landing.toss?.over(this.landing.inSite(this.screenRay(n).dir)) || this.pick(this.screenRay(n), .012)) ? 'pointer' : '' }
+    inp.onGrab = (n, ms) => this.landing.toss?.grab(n, ms) ?? false; inp.onDrag = (n, ms) => this.landing.toss?.move(n, ms); inp.onDrop = ok => this.landing.toss?.drop(ok)
+    inp.onKeyUp = c => { if (c === 'KeyE') this.landing.toss?.charge(false) }
+    inp.onXRHold = (r, i, down) => { const t = this.landing.toss; if (!t) return; if (!down) t.letGo(i); else if (!t.held && !this.panel.over(r)) t.take(i) }
     inp.onKey = c => this.key(c)
-    inp.onXRSelect = r => { this.sound.unlock(); if (!this.panel.press(r)) { const b = this.pick(r, .045); if (b) { this.select(b); this.panel.show(true) } } }
+    inp.onXRSelect = (r, i) => { this.sound.unlock(); if (this.landing.toss?.hand === i) return; if (!this.panel.press(r)) { const b = this.pick(r, .045); if (b) { this.select(b); this.panel.show(true) } } }
     inp.onXRButton = (h, i) => { if (h === 'left' || i === 5) this.panel.show(!this.panel.mesh.visible); else if (i === 4) { if (this.landing.landed) this.landing.jump(); else if (this.selected) this.travel(this.selected) } }
     progress(1, 'Listo')
   }
@@ -84,6 +87,11 @@ export class SolarScenario implements Scenario {
     this.layers[l] = on
     if (l === 'ambient') this.bodies.forEach(b => b.setAmbient(on))
   }
+  private taught = false
+  takeStone() {
+    const t = this.landing.toss; if (!t || t.held) return; t.take()
+    if (!this.taught) { this.taught = true; this.hud.notice(matchMedia('(pointer: coarse)').matches ? 'Desliza la piedra hacia arriba para lanzarla, o mantén presionado «Lanzar» para darle más fuerza.' : 'Arrastra la piedra hacia arriba y suéltala, o mantén presionada la tecla E para darle más fuerza.') }
+  }
   startTour() { this.tour = { i: 0, wait: Infinity }; this.travel(this.byId[TOUR[0]]) }
   nextStop() { if (!this.tour) return; if (++this.tour.i >= TOUR.length) return this.endTour(); this.tour.wait = Infinity; this.travel(this.byId[TOUR[this.tour.i]]) }
   endTour() { this.tour = null; this.hud.sync() }
@@ -102,6 +110,8 @@ export class SolarScenario implements Scenario {
     this.hud.sync()
   }
   private key(c: string) {
+    if (c === 'KeyE' && this.landing.toss) { const t = this.landing.toss; if (t.held) t.charge(true); else this.takeStone(); return }
+    if (c === 'KeyT' && this.landing.toss) return this.landing.toss.experiment()
     if (c === 'KeyP') this.togglePause(); else if (c === 'Period') this.setRate(this.rateIndex + 1); else if (c === 'Comma') this.setRate(this.rateIndex - 1)
     else if (c === 'KeyO') this.orbit(); else if (c === 'KeyG' && this.selected) this.travel(this.selected); else if (c === 'KeyH') this.hud.toggleUi(); else if (c === 'KeyM') this.sound.toggle(); else if (c === 'Space') this.landing.jump()
     else if (c === 'KeyL') { if (this.landing.active) this.landing.leave(); else if (this.selected) this.land(this.selected) }
