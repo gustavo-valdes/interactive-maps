@@ -1,11 +1,12 @@
 import { BufferAttribute, BufferGeometry, Color, DataArrayTexture, DoubleSide, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshPhongMaterial, RepeatWrapping, ShapeUtils, Vector2, type IUniform } from 'three'
 import { SKY_GLSL } from './skylight'
 import { bitmap, pause } from './terrain'
+import { GI_GLSL } from './bounce'
 
 /** Materiales del atlas `topkapi_t`, en el orden en que se guardan. */
 export const M = { ashlar: 0, rubble: 1, banded: 2, lead: 3, marble: 4, tile: 5, tile2: 6, cobble: 7, slab: 8, plaster: 9, wood: 10, gilt: 11, roof: 12, brick: 13, window: 14, glass: 15, gold: 16 }
 /** Metros que cubre cada repetición. */
-const SIZE = [3.2, 2.6, 2.0, 2.6, 2.4, .5, .5, 2.2, 3.4, 3.4, 1.5, 2.2, 2.4, 1.7, 1, 1, 1]
+const SIZE = [2.5, 2.6, 2.1, 2.6, 2.7, .36, .36, 2.2, 3.2, 3.1, 1.5, 1.9, 3.3, 1.5, 1, 1, 1]
 export type P3 = [number, number, number]                      // derecha, arriba, adelante, en el eje del palacio
 export interface Hole { at: number; w: number; y?: number; h: number; arch?: 'punta' | 'medio' | 'recto'; fill?: number; tint?: number; frame?: boolean }
 export interface Seg { ax: number; az: number; bx: number; bz: number; r: number; y0: number; y1: number }
@@ -150,27 +151,49 @@ export class Mason {
 }
 const sub = (a: P3, b: P3): P3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cross = (a: P3, b: P3): P3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], xy2 = (p: P3): [number, number] => [p[0], p[2]]
 
-/** Pasa el atlas de 4 × 4 a un arreglo de texturas, para que cada material se repita por separado. */
+/** Pasa el atlas de 4 × 5 a un arreglo de texturas, para que cada material se repita por separado. */
 export async function layers(file: string, n: number) {
-  const b = await bitmap(file), c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true })!, d = new Uint8Array(n * n * 4 * 16), s = b.width / 4; g.imageSmoothingQuality = 'high'
-  for (let i = 0; i < 16; i++) { g.drawImage(b, (i % 4) * s, (i >> 2) * s, s, s, 0, 0, n, n); d.set(g.getImageData(0, 0, n, n).data, i * n * n * 4); if (i % 4 === 3) await pause() } b.close()
-  const t = new DataArrayTexture(d, n, n, 16); t.wrapS = t.wrapT = RepeatWrapping; t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t
+  const b = await bitmap(file), c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true })!, d = new Uint8Array(n * n * 4 * 20), s = b.width / 4; g.imageSmoothingQuality = 'high'
+  for (let i = 0; i < 20; i++) { g.drawImage(b, (i % 4) * s, (i >> 2) * s, s, s, 0, 0, n, n); d.set(g.getImageData(0, 0, n, n).data, i * n * n * 4); await pause() } b.close()
+  const t = new DataArrayTexture(d, n, n, 20); t.wrapS = t.wrapT = RepeatWrapping; t.magFilter = LinearFilter; t.minFilter = LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t
 }
-/** Material único de toda la arquitectura: el atributo `aE` indica la capa y la luz del cielo que llega. */
-export function masonry(u: Record<string, IUniform>) {
-  const m = new MeshPhongMaterial({ vertexColors: true, side: DoubleSide, shininess: 30, specular: 0x222222 })
+/**
+ * Material único de toda la arquitectura: el atributo `aE` indica la capa y la luz del cielo que llega.
+ * El color, el relieve y la rugosidad vienen de superficies fotografiadas; el desgaste y las manchas se agregan según la posición.
+ */
+export function masonry(u: Record<string, IUniform>, volume = false) {
+  const m = new MeshPhongMaterial({ vertexColors: true, side: DoubleSide, specular: 0xffffff })
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, u)
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aE; varying vec2 vU; flat varying float vLay, vId; varying float vAo; varying vec3 vW; uniform mat3 uSite;').replace('#include <project_vertex>', '#include <project_vertex>\nvU = uv; vLay = aE.x; vId = aE.z; vAo = aE.y/255.; vW = (modelMatrix*vec4(transformed, 1.)).xyz*uSite;')
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vU; flat varying float vLay, vId; varying float vAo; varying vec3 vW; uniform float uFade, uNight; uniform vec3 uEye, uSunC; uniform mat3 uSite; uniform mediump sampler2DArray tLay, tLayN; uniform sampler2D tDet;\n${SKY_GLSL}`)
-      .replace('#include <map_fragment>', `vec3 lp = vec3(vU.x, -vU.y, floor(vLay+.5)); vec3 tx = texture(tLay, lp).rgb; tx = pow(tx, vec3(2.2)); if (vLay > 1.5 && vLay < 2.5) tx = mix(vec3(dot(tx, vec3(.33))), tx, .58)*1.12; if (vLay > 7.5 && vLay < 8.5) tx = mix(vec3(.54), tx, .42)*vec3(1.06,1.,.92); bool gold = vLay > 15.5, pane = vLay > 13.5 && !gold; if (gold) tx = vec3(.80,.50,.13); diffuseColor.rgb *= tx;
-        { vec3 q = vW+uEye; float g = texture2D(tDet, q.xz/23.+q.y*.031).a*.55+texture2D(tDet, vec2(q.x+q.z, q.y*.35)/9.).a*.45; if (!pane) diffuseColor.rgb *= .80+.42*g; }`)
-      .replace('#include <normal_fragment_maps>', `{ vec3 nm = texture(tLayN, lp).xyz*2.-1.; vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vU), s1 = dFdy(vU); vec3 a = cross(q1, normal), b = cross(normal, q0), T = a*s0.x+b*s1.x, B = a*s0.y+b*s1.y; float k = max(dot(T, T), dot(B, B)); if (k > 0. && !gold) normal = normalize((T*nm.x+B*nm.y)*inversesqrt(k)*.9+normal*nm.z); }`)
-      .replace('#include <specularmap_fragment>', 'float specularStrength = vLay < 2.5 ? .12 : vLay < 3.5 ? .9 : vLay < 4.5 ? .9 : vLay < 6.5 ? 2.2 : vLay < 10.5 ? .15 : vLay < 11.5 ? 1.8 : vLay < 13.5 ? .1 : vLay < 15.5 ? 3. : 7.;')
-      .replace('#include <emissivemap_fragment>', 'if (pane && !gl_FrontFacing && vAo < .9) totalEmissiveRadiance += skyColor(normalize(vec3(vW.x, .12*length(vW.xz)+.01, vW.z)))*(vLay > 14.5 ? tx*2.2 : vec3(.62,.56,.50)*(1.-.75*smoothstep(.05, .25, tx.g))); else if (gold) totalEmissiveRadiance += diffuseColor.rgb*skyColor(normalize(reflect(normalize(vW), normalize(cross(dFdx(vW), dFdy(vW))))*vec3(1.,.5,1.)+vec3(0.,.55,0.)))*vAo*vAo*.6; if (pane && (gl_FrontFacing || vAo > .9)) { float on = step(115., vId); totalEmissiveRadiance += (vLay > 14.5 ? tx*vec3(1., .75, .5)*.55 : vec3(.80,.40,.13)*(1.-.8*smoothstep(.05, .25, tx.g)))*uNight*on/uE; }')
-      .replace('#include <aomap_fragment>', '{ float a = .22+.78*vAo; vec3 q = reflectedLight.indirectDiffuse; q = mix(vec3(dot(q, vec3(.33)))*vec3(1.12,1.0,.86), q, smoothstep(.35, 1., vAo)); reflectedLight.indirectDiffuse = q*a+diffuseColor.rgb*uSunC*max(uSunL.y, 0.)*smoothstep(.80, .45, vAo)*vec3(.115,.100,.080); } reflectedLight.indirectDiffuse += diffuseColor.rgb*max(0., .92-vAo)*uNight*vec3(1.05,.62,.31)/uE;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vU; flat varying float vLay, vId; varying float vAo; varying vec3 vW; uniform float uFade, uNight; uniform vec3 uEye, uSunC; uniform mat3 uSite; uniform mediump sampler2DArray tLay, tLayN; uniform sampler2D tDet;\n${SKY_GLSL}\n${volume ? GI_GLSL : ''}`)
+      .replace('#include <map_fragment>', `vec3 lp = vec3(vU.x, -vU.y, floor(vLay+.5)); bool gold = vLay > 15.5, pane = vLay > 13.5 && !gold, stone = vLay < 2.5 || vLay > 8.5 && vLay < 9.5, marble = vLay > 3.5 && vLay < 4.5; float dV = length(vW); vec3 q = vW+uEye, fN = normalize(cross(dFdx(vW), dFdy(vW)));
+        vec3 tx = texture(tLay, lp).rgb; vec4 nr = texture(tLayN, lp); vec2 un = vec2(q.x+q.z*.7, q.y);
+        float n1 = texture2D(tDet, q.xz/31.+q.y*.021).a, n2 = texture2D(tDet, un/7.3).a, n3 = texture2D(tDet, vec2(un.x*.55, un.y*.045)).a;
+        if (vLay > .5 && vLay < 1.5 || marble || vLay > 2.5 && vLay < 3.5 || vLay > 8.5 && vLay < 9.5) { vec3 l2 = lp+vec3(.37, vLay > 2.5 && vLay < 3.5 ? .5 : .61, 0.); if (vLay > 2.5 && vLay < 3.5) l2.x = lp.x+.5; float k = smoothstep(.44, .56, n1*.6+n2*.4); tx = mix(tx, texture(tLay, l2).rgb, k); nr = mix(nr, texture(tLayN, l2), k); }          // dos muestras mezcladas: oculta la repetición
+        tx = pow(tx, vec3(2.2)); if (vLay < 2.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.3,.59,.11))), .72); if (vLay < 2.5) tx = mix(vec3(dot(tx, vec3(.3,.59,.11)))*vec3(1.03,1.,.94), tx, vLay < .5 ? .42 : .62); float ro = nr.b; if (gold) { tx = vec3(.80,.50,.13); ro = .30+.25*n2; } diffuseColor.rgb *= tx;
+        if (!pane && !gold) {
+          float up = clamp(fN.y, 0., 1.), wall = 1.-smoothstep(.3, .7, abs(fN.y)), gr = pow(texture(tLay, vec3(un/5.7, 16.)).g, 2.2)*4.5, near = 1.-smoothstep(9., 26., dV);
+          diffuseColor.rgb *= .74+.52*n1; if (stone) diffuseColor.rgb *= mix(vec3(1.), mix(vec3(1.06,1.,.90), vec3(.90,.97,1.03), n2), .8);
+          if (stone || marble) { float dirt = smoothstep(.40, .78, n3*.62+n2*.38)*wall*(stone ? .62 : .42); diffuseColor.rgb *= mix(vec3(1.), vec3(.50,.49,.46), dirt); diffuseColor.rgb *= mix(1., clamp(gr, .45, 1.5), stone ? .42 : .16);
+            float low = (1.-smoothstep(.05, 1.5+n2*1.2, abs(q.y)))*wall; diffuseColor.rgb *= mix(vec3(1.), vec3(.60,.60,.50), low*.7*(marble ? .5 : 1.)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.16,.16,.12)*(.6+.8*n2), up*.45*(stone ? 1. : .35)*step(1.2, q.y)); ro = min(1., ro+dirt*.3+up*.2); }
+          else if (vLay > 11.5 && vLay < 12.5) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.12,.12,.09)*(.5+n2), smoothstep(.55, .8, n1*.5+n2*.5)*.6);
+          else if (vLay < 3.5) diffuseColor.rgb *= mix(1., .72+.56*n3, .7);
+          if (near > 0. && !(vLay > 4.5 && vLay < 6.5)) { float f = texture(tLay, vec3(lp.xy*5.3+.17, lp.z)).g/max(.05, textureLod(tLay, vec3(lp.xy, lp.z), 9.).g); diffuseColor.rgb *= mix(1., clamp(f, .6, 1.4), near*.38); }          // grano fino al acercarse
+        }`)
+      .replace('#include <normal_fragment_maps>', `{ vec3 nm = vec3(nr.xy*2.-1., 0.); nm.xy *= pane ? .8 : 1.15; nm.z = sqrt(max(.05, 1.-dot(nm.xy, nm.xy))); vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 s0 = dFdx(vU), s1 = dFdy(vU); vec3 a = cross(q1, normal), b = cross(normal, q0), T = a*s0.x+b*s1.x, B = a*s0.y+b*s1.y; float k = max(dot(T, T), dot(B, B)); if (k > 0. && !gold) normal = normalize((T*nm.x+B*nm.y)*inversesqrt(k)+normal*nm.z); }
+        vec3 nS = (vec4(normal, 0.)*viewMatrix).xyz*uSite, nG = (vec4(nonPerturbedNormal, 0.)*viewMatrix).xyz*uSite;`)
+      .replace('#include <specularmap_fragment>', 'float specularStrength = 1.;')
+      .replace('#include <lights_phong_fragment>', '#include <lights_phong_fragment>\nfloat al = max(.02, ro*ro); material.specularShininess = clamp(2./(al*al)-2., 1., 1500.); material.specularColor = gold ? vec3(.80,.50,.13) : vec3(.04); if (gold) material.diffuseColor *= .25;')
+      .replace('#include <emissivemap_fragment>', 'if (pane && !gl_FrontFacing && vAo < .9) totalEmissiveRadiance += skyColor(normalize(vec3(vW.x, .12*length(vW.xz)+.01, vW.z)))*(vLay > 14.5 ? tx*2.2 : vec3(.62,.56,.50)*(1.-.75*smoothstep(.02, .10, tx.g))); if (pane && (gl_FrontFacing || vAo > .9)) { float on = step(115., vId); totalEmissiveRadiance += (vLay > 14.5 ? tx*vec3(1., .75, .5)*.55 : vec3(.80,.40,.13)*(1.-.8*smoothstep(.02, .10, tx.g)))*uNight*on/uE; }')
+      .replace('#include <aomap_fragment>', `{ vec3 skyE = SKYE, sunE = uSunC*(max(uSunL.y, 0.)*.62+.10*smoothstep(-.02, .1, uSunL.y)); float vis, bou, w = 0.; vec3 rv = reflect(normalize(vW), nS); float visR;
+        ${volume ? 'w = giWeight(q); vec4 g = giVis(q, nG); vis = clamp(g.a+dot(g.xyz, nS)*1., 0., 1.); visR = clamp(g.a+dot(g.xyz, rv), 0., 1.); bou = giBounce(q, nG, nS);' : 'vis = 0.; bou = 0.; visR = 0.;'}
+        float v0 = (.5+.5*nS.y)*vAo; vis = mix(v0, vis, w); bou = mix((.5-.5*nS.y)*.42*vAo+.10*(1.-vAo), bou, w); visR = mix(vAo*smoothstep(-.2, .3, rv.y), visR, w);
+        vec3 amb = skyE*vis + (skyE*.9+sunE*vec3(1.05,1.,.90))*bou + (skyE+sunE)*.045; reflectedLight.indirectDiffuse = amb*(gold ? .25 : 1.)*diffuseColor.rgb*RECIPROCAL_PI;
+        rv.y = max(rv.y, .02); float nv = clamp(dot(nS, -normalize(vW)), 0., 1.), fr = pow(1.-nv, 5.); vec3 F = gold ? vec3(.80,.50,.13)+vec3(.2,.5,.87)*fr : vec3(.04+.96*fr*(1.-ro)*(1.-ro)); vec3 env = skyColor(normalize(rv))*visR + (skyE*.3+sunE*.3)*bou; reflectedLight.indirectSpecular += env*F*(gold ? 1. : (1.-ro)*(1.-ro*.5)); }
+        reflectedLight.indirectDiffuse += diffuseColor.rgb*max(0., .92-vAo)*uNight*vec3(1.05,.62,.31)/uE;`)
       .replace('#include <tonemapping_fragment>', 'if (dith(gl_FragCoord.xy) >= uFade) discard; gl_FragColor = vec4(tone(aerial(gl_FragColor.rgb, vW)), 1.);').replace('#include <colorspace_fragment>', '')
   }
-  m.customProgramCacheKey = () => 'obra'
+  m.customProgramCacheKey = () => 'obra' + volume
   return m
 }

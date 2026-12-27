@@ -1,3 +1,4 @@
+import { GI_GLSL } from './bounce'
 import {
   BufferAttribute, BufferGeometry, ClampToEdgeWrapping, DataTexture, DirectionalLight, Group, HemisphereLight, IcosahedronGeometry, InstancedMesh, LinearFilter, LinearMipmapLinearFilter,
   DoubleSide, Matrix4, Mesh, MeshLambertMaterial, NoColorSpace, Quaternion, RedFormat, RepeatWrapping, RGBAFormat, ShaderChunk, Texture, Vector2, Vector3, type IUniform,
@@ -109,7 +110,7 @@ async function craterTile() {
 const PARS = /* glsl */ `
 varying vec3 vP, vNl; uniform mat3 uSite; uniform vec3 uEye; uniform float uFade, uEdge, uLn, uLf;
 uniform sampler2D tNn, tNf, tShN, tShF, tC, tCm, tCf, tDet, tDet2, tFlow; uniform vec3 uRock;
-float sunSeen = 1.; vec3 nL = vec3(0,1,0), glow = vec3(0.);
+float sunSeen = 1., gloss = 0.; vec3 nL = vec3(0,1,0), glow = vec3(0.);
 ${SKY_GLSL}
 vec2 rot(vec2 p){ return vec2(p.x*.8-p.y*.6, p.x*.6+p.y*.8); }
 vec4 det(vec2 p, out vec2 g){                      // tres escalas giradas entre sí, para ocultar la repetición
@@ -178,10 +179,14 @@ const SURF: Record<string, string> = {
 /** Pavimentos y césped según `tPave`; más lejos, la imagen satelital, y el mar donde lo indica la máscara. */
 SURF.estambul = `vec3 cf = texture2D(tCf, vP.xz/100000.+.5).rgb, cn = texture2D(tC, uvN).rgb, c = mix(cf, cn, inN); { float cl = dot(c, vec3(.3,.59,.11)); c = mix(vec3(cl), c, 1.1); } c *= c*.55+.45; c *= vec3(.50,.485,.45)*(.70+.4*dv.a*dk+.2*(1.-dk)+.22*big); steep = smoothstep(.90, .70, nL.y);
   vec2 um = (vP.xz+vec2(0., PSHIFT))/(2.*PAVE)+.5; vec3 mk = all(lessThan(abs(um-.5), vec2(.498))) ? texture2D(tPave, um).rgb : vec3(0.); float nearD = 1.-smoothstep(350., 1300., dist), fine = 1.-smoothstep(60., 260., dist);
-  vec3 lawn = mix(vec3(.060,.088,.026), vec3(.150,.180,.062), clamp(dv.a*.62+dv.r*.25+big*.25, 0., 1.)); lawn = mix(lawn, vec3(.17,.135,.085)*(.6+.6*dv.a), smoothstep(.62, .80, big*.72+dv.b*.32)*.55);
-  float gr = clamp((c.g*1.9-c.r-c.b*.9)*26., 0., 1.); vec3 dirt = mix(vec3(.15,.125,.095), vec3(.25,.215,.165), dv.a); c = mix(c, mix(dirt, lawn, gr), nearD*.72*step(r0, uLn)); 
-  vec2 q = mat2(.8934, .4493, -.4493, .8934)*vP.xz; vec3 cob = pow(texture(tLay, vec3(q/2.2, 7.)).rgb, vec3(2.2))*(.74+.5*big), slb = pow(texture(tLay, vec3(q/3.4, 8.)).rgb, vec3(2.2)); slb = mix(vec3(.54), slb, .42)*vec3(1.06,1.,.92)*(.85+.3*big);
-  float ms = mk.r+mk.g+mk.b; float kr = smoothstep(.40, .60, mk.r+(dv.b-.5)*.25), kg = smoothstep(.4, .6, mk.g); alb = mix(c, lawn, smoothstep(.2, .7, mk.b)); alb = mix(alb, cob, kr); alb = mix(alb, slb, kg); dg *= 1.-.8*max(kr, kg); alb = mix(alb, vec3(.30,.27,.22)*(.6+.6*dv.a), steep*.6*nearD);
+  float gn = clamp(dv.a*.5+big*.5, 0., 1.), k1 = smoothstep(.40, .60, texture2D(tDet, vP.xz/19.).a); vec3 g1 = pow(mix(texture(tLay, vec3(vP.xz/2.7, 17.)).rgb, texture(tLay, vec3(rot(vP.xz)/3.9+.3, 17.)).rgb, k1), vec3(2.2)), g2 = pow(texture(tLay, vec3(rot(vP.xz)/2.3, 18.)).rgb, vec3(2.2));
+  vec3 lawn = mix(g1*vec3(1.16,1.10,.95), g2*vec3(1.32,1.15,.95), smoothstep(.48, .74, big*.6+dv.b*.45))*(.72+.56*gn); lawn = mix(lawn, vec3(.105,.125,.045), (1.-fine)*.5)*1.22; lawn = mix(vec3(dot(lawn, vec3(.3,.59,.11)))*vec3(1.,1.08,.72), lawn, .72);
+  float gr = clamp((c.g*1.9-c.r-c.b*.9)*26., 0., 1.); vec3 dirt = mix(vec3(.13,.108,.082), vec3(.22,.19,.145), dv.a)*(.6+.55*g1.r/.1); c = mix(c, mix(dirt, lawn, gr), nearD*.78*step(r0, uLn));
+  vec2 q = mat2(.8934, .4493, -.4493, .8934)*vP.xz; vec4 cb = texture(tLay, vec3(q/2.2, 7.)), sb = texture(tLay, vec3(q/3.2, 8.)); vec3 nc = texture(tLayN, vec3(q/2.2, 7.)).rgb, ns = texture(tLayN, vec3(q/3.2, 8.)).rgb; float wear = texture2D(tDet, rot(vP.xz)/11.).a;
+  vec3 cob = pow(cb.rgb, vec3(2.2))*(.62+.40*big+.40*wear), slb = pow(sb.rgb, vec3(2.2))*(.62+.35*big+.40*wear); cob = mix(cob, lawn*.8, smoothstep(.55, .75, wear*.6+(1.-cb.g)*.5)*.35);
+  float ms = mk.r+mk.g+mk.b, ed = (dv.b-.5)*.30+(wear-.5)*.35+(cb.g-.45)*.25*fine; float kr = smoothstep(.42, .58, mk.r+ed), kg = smoothstep(.4, .6, mk.g); alb = mix(c, lawn, smoothstep(.2, .7, mk.b));
+  { float rim = smoothstep(.10, .42, mk.r+ed*.7)*(1.-kr); alb = mix(alb, dirt*.85, rim*.75); }          // tierra pisada en el borde del pavimento
+  alb = mix(alb, cob, kr); alb = mix(alb, slb, kg); dg *= 1.-.85*max(kr, kg); vec2 nd = ((nc.rg*2.-1.)*kr+(ns.rg*2.-1.)*kg)*fine; nd = vec2(nd.x*.8934-nd.y*.4493, nd.x*.4493+nd.y*.8934)*vec2(1.,1.); dg += vec2(nd.x, nd.y)*1.1; gloss = kg*(1.-ns.b*.8)+kr*.12; alb = mix(alb, vec3(.27,.24,.19)*(.6+.6*dv.a), steep*.6*nearD);
   { vec2 m2 = vP.xz; float sea = max(abs(m2.x), abs(m2.y)) < 11800. ? texture2D(tCm, m2/24000.+.5).r : max(abs(m2.x), abs(m2.y)) < 49800. ? texture2D(tCm, m2/100000.+.5).g : 0.; sea = max(sea, smoothstep(-1., 1.5, sh)); if (sea > .02) { vec3 v = -rel/dist; vec2 w2 = (texture2D(tDet, vP.xz/61.).rg+texture2D(tDet, rot(vP.xz)/190.).rg-1.)*.16; vec3 n = normalize(vec3(w2.x, 1., w2.y)), rr = reflect(-v, n); rr.y = abs(rr.y)+.03; float fr = (.02+.98*pow(1.-max(dot(n, v), .03), 5.))*.62; nL = mix(nL, vec3(0.,1.,0.), sea); dg *= 1.-sea; alb = mix(alb, vec3(.012,.040,.052), sea); glow = skyColor(normalize(rr))*fr*sea; } }`
 const RED = /* glsl */ `vec3 cOut = gl_FragColor.rgb;
 #ifdef AIR
@@ -199,11 +204,13 @@ export function groundMaterial(kind: Ground['kind'], u: Record<string, IUniform>
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vP, vNl; uniform float uNearer;\n${rock ? 'varying float vTone;' : ''}${plant ? 'attribute vec3 aCol; varying vec3 vCol; uniform float uT;' : ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${rock ? 'vP = (instanceMatrix*vec4(position,1.)).xyz; vNl = normalize(mat3(instanceMatrix)*(normal/vec3(dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz),dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz),dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz)))); vTone = fract(instanceMatrix[3].x*7.31);' + (plant ? 'vCol = aCol; { float q = position.y*position.y*length(instanceMatrix[1].xyz), t = uT*1.7+instanceMatrix[3].x*.13+instanceMatrix[3].z*.09; transformed += (vec3(sin(t)+.4*sin(t*2.7+position.x*3.), 0., cos(t*.8))*.030*q)*mat3(instanceMatrix)/dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz); }' : '') : 'vP = position; vNl = normal;'}`)
       .replace('#include <logdepthbuf_vertex>', '#include <logdepthbuf_vertex>\n#ifdef USE_LOGARITHMIC_DEPTH_BUFFER\nvFragDepth = 1. + gl_Position.w*uNearer;\n#endif')
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${rock ? `varying float vTone; ${plant ? 'varying vec3 vCol;' : ''} const vec3 uDustC = vec3(${cols[kind]});` : ''}\n${kind === 'estambul' ? `#define PAVE ${PAVE.toFixed(1)}\n#define PSHIFT ${PSHIFT.toFixed(1)}\nuniform mediump sampler2DArray tLay; uniform sampler2D tPave;` : ''}\n${PARS}`)
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n${rock ? `varying float vTone; ${plant ? 'varying vec3 vCol;' : ''} const vec3 uDustC = vec3(${cols[kind]});` : ''}\n${kind === 'estambul' ? `#define PAVE ${PAVE.toFixed(1)}\n#define PSHIFT ${PSHIFT.toFixed(1)}\nuniform mediump sampler2DArray tLay, tLayN; uniform sampler2D tPave; uniform vec3 uSunC;\n${GI_GLSL}` : ''}\n${PARS}`)
       .replace('#include <map_fragment>', ALB.replace('SURF', SURF[kind]).replace('ROCKFX', kind === 'io' ? 'alb *= mix(1., .28, smoothstep(-190., -60., sh)); glow = vec3(1.,.16,.018)*exp(min(0., sh)*.17)*alb*6.*max(0., .6-nL.y*.5);' : river ? 'alb *= mix(1., .55, smoothstep(-1.5, 0., sh));' : '').replaceAll('1560.', (cL[1] * 2).toFixed(1)).replaceAll('512.', (cL[0] * 2).toFixed(1)).replace('smoothstep(660., 770., r0)', `smoothstep(${(cL[1] * .846).toFixed(1)}, ${(cL[1] * .987).toFixed(1)}, r0)`))
       .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += glow;')
       .replace('#include <normal_fragment_maps>', 'normal = normalize(mat3(viewMatrix)*(uSite*nL));')
       .replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= sunSeen;'))
+      .replace('#include <aomap_fragment>', kind === 'estambul' ? `{ vec3 n = normalize(nL), skyE = SKYE, sunE = uSunC*(max(uSunL.y, 0.)*.62+.10*smoothstep(-.02, .1, uSunL.y)); float w = giWeight(vP); vec4 g = giVis(vP+vec3(0.,.25,0.), ${rock ? 'n' : 'vec3(0.,1.,0.)'}); float vis = mix(.5+.5*n.y, clamp(g.a+dot(g.xyz, n), 0., 1.), w), bou = mix((.5-.5*n.y)*.42, giBounce(vP+vec3(0.,.25,0.), ${rock ? 'n' : 'vec3(0.,1.,0.)'}, n), w);
+        reflectedLight.indirectDiffuse = (skyE*vis+(skyE*.9+sunE*vec3(1.05,1.,.90))*bou+skyE*.012)*diffuseColor.rgb*RECIPROCAL_PI; if (gloss > .01) { vec3 v = normalize(vP-uEye), rv = reflect(v, n); rv.y = abs(rv.y)+.02; reflectedLight.indirectDiffuse += skyColor(normalize(rv))*clamp(g.a+dot(g.xyz, rv), 0., 1.)*(.03+.5*pow(1.-max(0., -dot(v, n)), 5.))*gloss; } }` : '')
       .replace('#include <tonemapping_fragment>', RED).replace('#include <colorspace_fragment>', '')
   }
   m.customProgramCacheKey = () => `suelo-${kind}-${air}-${rock}-${plant}-${river}-${cL}`

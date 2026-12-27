@@ -15,6 +15,7 @@ import { Toss } from './toss'
 import { heading } from '../../../core/gyro'
 import { skyDome } from './skydome'
 import { E0, SkyLight } from './skylight'
+import { pupil } from './bounce'
 import { Istanbul } from './istanbul'
 import { lights, Terrain } from './terrain'
 import { waterMaterial, waterMesh, waterSurface, waveTile } from './water'
@@ -82,7 +83,7 @@ class World {
       if (site.heli) clear.push([site.heli[0], site.heli[1], 1.3])
       const town = site.town ? new Istanbul(u, this.mobile, SEA) : null; if (town) await town.plans()
       this.terrain = new Terrain(site.ground!, b.data.R, u, !!site.air, this.mobile, !!site.water, town && ((x, z, h) => town.level(x, z, h))); this.root.add(this.terrain.group)
-      await this.terrain.load(id, clear, f => { this.progress = f * (town ? .4 : .86) }); if (town) { const v = this.terrain.river!; await town.load((x, z) => this.height(x, z), (x, z) => v.at(x, z).sd, this.terrain.mat(true, true), f => { this.progress = .4 + f * .46 }); this.town = town; this.root.add(town.group); this.blocks.push(...town.trunks) } this.blocks.push(...this.terrain.rocks.filter(r => r.r > .3))
+      await this.terrain.load(id, clear, f => { this.progress = f * (town ? .4 : .86) }); if (town) { const v = this.terrain.river!; await town.load((x, z) => this.height(x, z), (x, z) => v.at(x, z).sd, f => { this.progress = .4 + f * .46 }); this.town = town; this.root.add(town.group); this.blocks.push(...town.trunks) } this.blocks.push(...this.terrain.rocks.filter(r => r.r > .3))
       if (site.water && tile) { const v = this.terrain.river!, g = await waterMesh(v, (x, z) => this.height(x, z), b.data.R, this.mobile); this.root.add(waterSurface(g, waterMaterial(site.water, u, tile, site.ground!.files.includes('c'), !!site.air))) }
       if (site.plumes && tile) { const p: Plume[] = site.plumes.list.map(([x, z, w, h, a]) => ({ x, y: this.height(x, z) - (site.plumes!.jet ? 14 : 1), z, w, h, a })); this.root.add(plumes(p, u, tile, site.plumes.jet, !!site.air)) }
       if (site.prop) { const o = site.prop === 'apolo' ? await apollo(u) : venera(u); o.position.y = this.height(0, 0) + (site.prop === 'apolo' ? -.06 : -.05); o.rotation.y = site.prop === 'apolo' ? .3 : .6; this.root.add(o) }
@@ -92,7 +93,7 @@ class World {
     const flies = await craft, perch = () => { this.perch(wing); this.heli = wing; this.blocks.push(wing.block); this.root.add(wing.root) }; if (flies && site.heli) perch()
     if (await model) { this.park(car); this.rover = car; this.blocks.push(...car.blocks); this.root.add(car.root) }
     if (flies && !site.heli) perch()
-    if (site.air) { this.dome = skyDome(u, !!site.clouds, !!site.air.cover); this.root.add(this.dome) }
+    if (site.air) { this.dome = skyDome(u, !!site.clouds, !!site.air.cover, !!site.town); this.root.add(this.dome) }
     s.ctx.renderer.shadowMap.enabled = true; this.progress = .95; this.root.visible = true
     await s.ctx.renderer.compileAsync(this.root, s.ctx.camera, s.ctx.scene).catch(() => {})
     this.root.visible = false; this.progress = 1; this.ready = true
@@ -456,7 +457,7 @@ export class Landing {
     if (fresh && !cover) { const k = site.air ? .02 * (1 - smooth(-.16, .02, sin)) : .02; L.ambient.x += k * .72; L.ambient.y += k * .86; L.ambient.z += k }
     // Exposición: compensa en parte la falta de luz, como el ojo al adaptarse
     const lum = (v: Vector3) => v.x * .3 + v.y * .59 + v.z * .11, light = lum(L.sun) * Math.max(.12, sin) * (site.air ? 1 : .15 + .85 * this.seen) + lum(L.ambient) * 1.2 + (site.air ? lum(L.horizon) * 1.6 : 0), ref = E0 * .42, want = cover ? site.adapt ? Math.min(6, (.55 / (lum(L.sun) + .005)) ** site.adapt) : 1 : Math.min(site.air ? 26 : 9, Math.max(.82, (ref / (light + .004)) ** (site.adapt ?? (site.air ? .62 : .74))))
-    this.gain += (want - this.gain) * (this.fresh ? 1 : 1 - Math.exp(-dt * 1.6)); this.fresh = false; u.uE.value = site.ev * this.gain
+    const pup = w.town ? pupil(u, xz.x, xz.y, xz.z) ** (1 - u.uNight.value) : 1; this.gain += (want * pup - this.gain) * (this.fresh ? 1 : 1 - Math.exp(-dt * 1.6)); this.fresh = false; u.uE.value = site.ev * this.gain
     u.uSunC.value.copy(L.sun); u.uAmbC.value.copy(L.ambient)
     const { sun: lamp, sky } = w.lamps; lamp.color.setRGB(L.sun.x, L.sun.y, L.sun.z); lamp.castShadow = (cover || sin > .015) && h < 3000; w.terrain?.updateShade(cover ? Y : sun)
     // La sombra se ancla a la grilla de su mapa para que no vibre al caminar
@@ -465,7 +466,7 @@ export class Landing {
     { const s = air ? Math.min(this.reach, air.s) : this.reach; if (Math.abs(s - c.right) > .01) { c.left = c.bottom = -s; c.right = c.top = s; c.updateProjectionMatrix() } }          // al pilotar, más detalle alrededor del vehículo
     const px = (c.right - c.left) / lamp.shadow.mapSize.x, r = tv.crossVectors(sun, Math.abs(sun.y) > .9 ? X : Y).normalize(), t = tv2.crossVectors(r, sun), f = this.forward(), o = air ? tv3.copy(air.p) : tv3.copy(xz).addScaledVector(f, (c.right) * .55); if (!air) o.y = xz.y
     o.addScaledVector(r, Math.round(o.dot(r) / px) * px - o.dot(r)).addScaledVector(t, Math.round(o.dot(t) / px) * px - o.dot(t)); lamp.target.position.copy(o); lamp.position.copy(o).addScaledVector(sun, c.far / 2)
-    const k = site.air ? .22 : .18, G = Math.max(0, sin) * k; sky.position.copy(Y).applyQuaternion(this.Sq); sky.color.setRGB(L.ambient.x, L.ambient.y, L.ambient.z); if (w.town) { const l = lum(L.ambient); sky.color.lerp(tc.setRGB(l * 1.05, l, l * .94), .5) }          // entre edificios, parte de la luz difusa llega reflejada por los muros
+    const k = site.air ? .22 : .18, G = Math.max(0, sin) * k; sky.position.copy(Y).applyQuaternion(this.Sq); sky.color.setRGB(L.ambient.x, L.ambient.y, L.ambient.z); if (w.town) { const l = lum(L.ambient); sky.color.lerp(tc.setRGB(l * 1.05, l, l * .94), .5).multiplyScalar(1.3) }          // entre edificios, parte de la luz difusa llega reflejada por los muros, y las nubes aclaran las sombras
     const a = site.ground?.rocks.color ?? site.clouds!.mid; sky.groundColor.setRGB((L.sun.x * G + L.ambient.x * .3) * a[0] * 5, (L.sun.y * G + L.ambient.y * .3) * a[1] * 5, (L.sun.z * G + L.ambient.z * .3) * a[2] * 5)
     // Sol visible sobre el horizonte del lugar
     if (this.tick++ % 6 === 0) this.seen = cover ? 0 : this.sunSeen(sun, xz)

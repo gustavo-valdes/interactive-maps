@@ -1,3 +1,4 @@
+import { bounce } from './bounce'
 import { Group, type IUniform } from 'three'
 import { layers, M, Mason, masonry, type Hole, type Seg } from './masonry'
 import { BASE, pause, PAVE, PSHIFT, rng } from './terrain'
@@ -49,11 +50,11 @@ export class Palace {
   top(x: number, z: number) { const i = Math.floor(x + SPAN), j = Math.floor(z + SPAN), n = SPAN * 2; return i < 0 || j < 0 || i >= n || j >= n || !this.roof.length ? -Infinity : this.roof[j * n + i] }
 
   async load(ground: (x: number, z: number) => number, progress: (f: number) => void) {
-    const n = this.mobile ? 256 : 512, [a, b] = await Promise.all([layers('topkapi_t', n), layers('topkapi_n', n)]); this.u.tLay = { value: a }; this.u.tLayN = { value: b }; progress(.3)
+    const n = this.mobile ? 512 : 1024, [a, b] = await Promise.all([layers(this.mobile ? 'topkapi_t' : 'topkapi_tt', n), layers(this.mobile ? 'topkapi_n' : 'topkapi_nn', n), bounce(this.u)]); this.u.tLay = { value: a }; this.u.tLayN = { value: b }; progress(.3)
     const m = new Mason(RIGHT, AHEAD, this.mobile ? .6 : 1); for (const f of [this.gate, this.second, this.kitchens, this.divan, this.felicity, this.third, this.privy, this.terrace, this.garden, this.harem, this.edges]) { f.call(this, m); await pause() }
     this.outer(m, ground); await pause(); progress(.7); this.segs = m.segs
     for (const p of this.pads) { const r = Math.hypot(Math.max(Math.abs(p.t0), Math.abs(p.t1)), Math.max(Math.abs(p.s0), Math.abs(p.s1))); for (let i = Math.floor((p.t - r) / 8); i <= Math.floor((p.t + r) / 8); i++) for (let j = Math.floor((p.s - r) / 8); j <= Math.floor((p.s + r) / 8); j++) { const k = i * 4096 + j; let l = this.cells.get(k); if (!l) this.cells.set(k, l = []); l.push(p) } }
-    this.skyline(m); this.group = await m.build(masonry(this.u)); progress(1); return m.triangles
+    this.skyline(m); this.group = await m.build(masonry(this.u, true)); progress(1); return m.triangles
   }
   private skyline(m: Mason) {
     const n = SPAN * 2, r = this.roof = new Float32Array(n * n).fill(-Infinity), p = m.pos
@@ -246,7 +247,7 @@ export class Palace {
     this.hall(m, 81, 88, 134, 141, LOW - .5, LOW + 5, { lay: M.plaster, tint: 0xf6e2c4, roof: 1.6, win: [[2.4, 1.1, 2.2, 1.4]] }); m.at(106, LOW, 126, .13); this.hall(m, -5, 5, -4, 4, -.5, 6.2, { lay: M.ashlar, win: [[2.8, 1.1, 2.4, 1.6]], roof: 2.6 }); m.reset(); this.minaret(m, 100.5, 121.5, LOW, 17, .75)
     // Fuente y macizos de tulipanes
     m.lathe(60, LOW, 150, [[3.2, -.3], [3.2, .55], [2.8, .55], [2.8, .3], [.001, .3]], 8, M.marble, 0xffffff, { smooth: false }); m.block(58, 150, 62, 150, LOW, LOW + 1, 1.6); m.lathe(60, LOW + .3, 150, [[.3, 0], [.2, .8], [.9, 1.05], [.85, 1.15], [.001, 1.12]], 14, M.marble)
-    const r = rng(12), hue = [0xd23a2e, 0xe8b23a, 0xd94f7a, 0xf2ede0, 0x8e2f6a]; m.solid = false; for (const [a, b, c, d] of [[44, 55, 144, 147], [44, 55, 153, 156], [65, 78, 144, 147], [65, 78, 153, 156], [46, 54, 126, 129], [58, 74, 160, 163]]) { m.box(a, b, c, d, LOW - .2, LOW + .12, M.cobble, 0x6a5238); for (let i = 0; i < (this.mobile ? 60 : 170); i++) { const x = a + .2 + r() * (b - a - .4), z = c + .2 + r() * (d - c - .4), h = .32 + r() * .16; m.lathe(x, LOW + .1, z, [[.012, 0], [.012, h]], 3, M.plaster, 0x4f7a34, { smooth: false }); m.lathe(x, LOW + .1 + h, z, [[.02, -.02], [.062, .05], [.05, .12]], 5, M.plaster, hue[((x - a) / 1.6 | 0) % 5], { smooth: false }) } } m.solid = true
+    const r = rng(12), hue = [0xa8281f, 0xcf9a34, 0xb8486a, 0xe2dccb, 0x6e2a55]; m.solid = false; for (const [a, b, c, d] of [[44, 55, 144, 147], [44, 55, 153, 156], [65, 78, 144, 147], [65, 78, 153, 156], [46, 54, 126, 129], [58, 74, 160, 163]]) { m.box(a, b, c, d, LOW - .2, LOW + .12, M.cobble, 0x6a5238); for (let i = 0; i < (this.mobile ? 90 : 300); i++) { const x = a + .2 + r() * (b - a - .4), z = c + .2 + r() * (d - c - .4), h = .24 + r() * .14; m.lathe(x, LOW + .1, z, [[.045, 0], [.028, h * .45], [.005, h * .8], [.005, h]], 4, M.plaster, r() < .5 ? 0x3d5a26 : 0x4b6b2e); m.lathe(x, LOW + .1 + h, z, [[.006, -.01], [.030, .012], [.034, .035], [.020, .072]], this.mobile ? 5 : 7, M.plaster, hue[((x - a) / 1.6 | 0) % 5]) } } m.solid = true
   }
   minaret(m: Mason, t: number, s: number, y: number, h: number, r: number, balconies = 1, tint = 0xf2ede2) {
     const g = m.solid, k = h / 17; m.solid = false; m.lathe(t, y, s, [[r * 1.7, -.5], [r * 1.7, h * .16], [r, h * .24], [r * .94, h * .62]], 12, M.ashlar, tint); for (let i = 0; i < balconies; i++) { const b = h * (.62 - i * .16); m.lathe(t, y + b, s, [[r, -.7 * k], [r * 1.75, 0], [r * 1.75, .9 * Math.sqrt(k)], [r * 1.65, .9 * Math.sqrt(k)], [r * 1.6, .05]], 12, M.marble, tint) }

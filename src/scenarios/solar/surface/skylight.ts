@@ -87,6 +87,12 @@ function put(t: DataTexture, i: number, c: number[]) { const d = t.image.data as
 
 /** Funciones GLSL que leen las tablas. `uSunL` es la dirección del Sol en el marco del sitio (x este, y arriba, z sur). */
 export const SKY_GLSL = /* glsl */ `
+// Luz del cielo; vale cero en los cuadros en que esa lámpara está apagada
+#if NUM_HEMI_LIGHTS > 0
+#define SKYE hemisphereLights[0].skyColor
+#else
+#define SKYE vec3(0.)
+#endif
 uniform sampler2D tSkyR, tSkyM; uniform vec3 uSunL, uG, uFog; uniform float uE;
 vec3 skyColor(vec3 d){
   float e = asin(clamp(d.y, -1., 1.)), v = .5 + .5*sign(e)*sqrt(abs(e)/1.5707963);

@@ -1,9 +1,9 @@
-import { CanvasTexture, Group, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, type IUniform, type Material } from 'three'
+import { CanvasTexture, Group, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, type IUniform } from 'three'
 import { City } from './city'
-import { Grove } from './flora'
 import type { Seg } from './masonry'
 import { Palace, toAxis } from './palace'
 import { bitmap, PAVE, PSHIFT } from './terrain'
+import { Grove, Meadow, photo } from './trees'
 
 const CELL = 4
 /** Muros, columnas y muebles como tramos rectos con altura, repartidos en una grilla para consultarlos rápido. */
@@ -37,20 +37,23 @@ const NONE: Seg[] = [], gap = (s: Seg, x: number, z: number): [number, number, n
 
 /** El palacio de Topkapi y la ciudad que lo rodea. */
 export class Istanbul {
-  group = new Group(); palace: Palace; city: City; solids = new Solids([]); trunks: { x: number; z: number; r: number }[] = []; private trees: Grove | null = null; private mask: Uint8ClampedArray | null = null
+  group = new Group(); palace: Palace; city: City; solids = new Solids([]); trunks: { x: number; z: number; r: number }[] = []; private trees: Grove | null = null; private lawn: Meadow | null = null; private mask: Uint8ClampedArray | null = null
   constructor(private u: Record<string, IUniform>, private mobile: boolean, sea: number) { this.palace = new Palace(u, mobile); this.city = new City(u, mobile, sea) }
   plans() { return this.palace.plans() }
   level(x: number, z: number, h: number) { return this.palace.level(x, z, h) }
-  async load(ground: (x: number, z: number) => number, shore: (x: number, z: number) => number, leaf: Material, progress: (f: number) => void) {
+  async load(ground: (x: number, z: number) => number, shore: (x: number, z: number) => number, progress: (f: number) => void) {
     this.u.uNight = { value: 0 }; const c = this.palace.paving(), t = new CanvasTexture(c); t.flipY = false; t.colorSpace = NoColorSpace; t.generateMipmaps = true; t.minFilter = LinearMipmapLinearFilter; t.magFilter = LinearFilter; t.anisotropy = 4; this.u.tPave = { value: t }; this.mask = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data
     await this.palace.load(ground, f => progress(f * .55)); this.group.add(this.palace.group); this.solids = new Solids(this.palace.segs); await this.city.load(ground, f => progress(.55 + f * .35)); this.group.add(this.city.group)
     const g = await greens(), free = (x: number, z: number, r: number) => { for (const [a, b] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) if (this.top(x + a, z + b) > ground(x, z) + .5) return false; return true }, paved = (x: number, z: number) => { const n = 1024, i = Math.floor((x / (2 * PAVE) + .5) * n), j = Math.floor(((z + PSHIFT) / (2 * PAVE) + .5) * n); if (i < 0 || j < 0 || i >= n || j >= n) return false; const k = (j * n + i) * 4; return this.mask![k] > 90 || this.mask![k + 1] > 90 }
-    const f = this.trees = new Grove(leaf, ground, (x, z) => shore(x, z) > -6 ? 0 : g(x, z), free, (x, z) => paved(x, z) || paved(x + 1, z) || paved(x - 1, z), toAxis, this.palace.plan.trees, this.mobile); this.trunks = f.trunks; this.group.add(...f.meshes); progress(1)
+    const f = this.trees = new Grove(this.u, ground, (x, z) => shore(x, z) > -6 ? 0 : g(x, z), free, (x, z) => paved(x, z) || paved(x + 1, z) || paved(x - 1, z), toAxis, this.palace.plan.trees, this.mobile); this.trunks = f.trunks; const [, sky, blades] = await Promise.all([f.load(), photo('topkapi_sky', false, this.mobile), photo('topkapi_tg', true, this.mobile)]); this.group.add(...f.meshes)
+    sky.generateMipmaps = false; sky.minFilter = LinearFilter; sky.wrapS = RepeatWrapping; this.u.tSky = { value: sky }
+    const lawn = (x: number, z: number) => { const n = 1024, i = Math.floor((x / (2 * PAVE) + .5) * n), j = Math.floor(((z + PSHIFT) / (2 * PAVE) + .5) * n); if (i >= 0 && j >= 0 && i < n && j < n) { const k = (j * n + i) * 4, m = this.mask!; if (m[k] > 70 || m[k + 1] > 70) return false; if (m[k + 2] > 140) return true } return shore(x, z) < -6 && g(x, z) > .4 }
+    this.lawn = new Meadow(this.u, blades, ground, (x, z) => lawn(x, z) && !(this.top(x, z) > ground(x, z) + .3), this.mobile); this.group.add(this.lawn.mesh); progress(1)
   }
   floor(x: number, z: number) { return this.palace.floor(x, z) }
   top(x: number, z: number) { return Math.max(this.palace.top(x, z), this.city.top(x, z)) }
-  update(dt: number, x: number, z: number) { this.city.update(dt); this.trees?.update(x, z) }
-  dispose() { for (const k of ['tPave', 'tLay', 'tLayN']) this.u[k]?.value.dispose(); this.trees?.meshes.forEach(m => m.dispose()) }
+  update(dt: number, x: number, z: number) { this.city.update(dt); this.trees?.update(x, z); this.lawn?.update(x, z) }
+  dispose() { for (const k of ['tPave', 'tLay', 'tLayN', 'tGi', 'tGi2', 'tSky']) this.u[k]?.value.dispose(); this.trees?.dispose(); this.lawn?.dispose() }
 }
 /** Verdor de la imagen satelital, de 0 a 1. */
 async function greens() {

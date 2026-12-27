@@ -134,10 +134,10 @@ export const SITES: Record<string, Site> = {
     sound: { air: 1, wind: .3, pitch: 480, gust: .6, note: 'Salto, corriente y viento generados. El rugido aumenta al acercarte al salto.' },
   },
   topkapi: {
-    body: 'earth', lat: 41.0128, lon: 28.9838, name: 'Palacio de Topkapi, Estambul', short: 'Palacio de Topkapi', heading: 26.7, start: [-76.5, 201], ev: 1.35, adapt: .60, morning: 52, town: 'topkapi', zone: 470, birds: true,
+    body: 'earth', lat: 41.0128, lon: 28.9838, name: 'Palacio de Topkapi, Estambul', short: 'Palacio de Topkapi', heading: 26.7, start: [-76.5, 201], ev: 1.95, adapt: .72, morning: 52, town: 'topkapi', zone: 470, birds: true,
     text: 'Residencia principal de los sultanes otomanos hasta mediados del siglo XIX. Mehmed II la mandó construir después de tomar Constantinopla, y es museo desde abril de 1924. Tienes delante la Puerta de la Salutación.',
     look: 'Cruza la puerta y sigue derecho por los cuatro patios. A la izquierda del segundo están el Consejo Imperial y la Torre de la Justicia; a la derecha, las cocinas. Al fondo, la terraza de mármol y el Quiosco de Bagdad miran al Cuerno de Oro. Puedes entrar en ambos.',
-    real: 'Real: planta y ubicación de los edificios (OpenStreetMap), relieve de unos 30 m, imagen Sentinel-2 de julio de 2026 y dos paneles de azulejos de İznik del siglo XVI fotografiados por el Museo Metropolitano. Estimado: alturas, fachadas, interiores, árboles y casas de la ciudad.',
+    real: 'Real: planta y ubicación de los edificios (OpenStreetMap), relieve de unos 30 m, imagen Sentinel-2 de julio de 2026 y dos paneles de azulejos de İznik del siglo XVI fotografiados por el Museo Metropolitano. Estimado: alturas, fachadas, interiores, ubicación de los árboles y casas de la ciudad. La piedra, los árboles y las nubes son fotografías y escaneos de otros lugares.',
     temp: '3 a 29 °C', press: 'cerca de 1 atm',
     air: { Hr: 8, br: [.0058, .0135, .0331], ab: [.0003, .0009, .00005], Hm: 1.3, bs: [.014, .014, .014], be: [.0155, .0155, .0155], g: [.76, .76, .76], ms: .05, top: 90 },
     ground: { kind: 'estambul', files: ['c', 'cf', 'cm'], rough: .10, rocks: { n: 900, min: .05, max: .13, flat: .7, color: [.24, .22, .19], pow: 3 } },

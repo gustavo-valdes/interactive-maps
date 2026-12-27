@@ -52,7 +52,7 @@ Se camina a 6,8 m/s y se corre a 15 m/s, dentro de un círculo de 150 m de radio
 | Venus | Descenso de la Venera 13 | coordenadas, temperatura y presión | todo el terreno; sonda simplificada |
 | Tierra | Valle de la Luna, Atacama | relieve de unos 30 m, imagen Sentinel-2 de 10 m | cárcavas, detalle fino, rocas |
 | Tierra | Salto del río Baker, Aysén | trazado, ancho y color de los ríos (Sentinel-2, 10 m); relieve de unos 30 m | escalón del salto y su altura, profundidad, rocas, vegetación |
-| Tierra | Palacio de Topkapi, Estambul | planta y ubicación de los edificios (OpenStreetMap), relieve de unos 30 m, imagen Sentinel-2 de 10 m, dos paneles de azulejos de İznik fotografiados | alturas, fachadas, interiores, árboles y casas de la ciudad |
+| Tierra | Palacio de Topkapi, Estambul | planta y ubicación de los edificios (OpenStreetMap), relieve de unos 30 m, imagen Sentinel-2 de 10 m, dos paneles de azulejos de İznik fotografiados | alturas, fachadas, interiores, ubicación de los árboles y casas de la ciudad; la piedra, los árboles y las nubes son fotografías y escaneos de otros lugares |
 | Luna | Base Tranquilidad, Apolo 11 | relieve de 2 m, etapa de descenso según el modelo de la NASA | cráteres de pocos metros, rocas |
 | Marte | Murray Buttes, cráter Gale | relieve de 1 m, ortofoto de 25 cm | rocas, color, estratos finos |
 | Marte | Delta del cráter Jezero | relieve de 1 m, ortofoto de 25 cm | rocas, color, estratos finos |
@@ -104,7 +104,7 @@ Máximo observado en cuatro fechas (1900, 2000, 2026 y 2050), según `npm test`:
 - El tamaño y la densidad de las piedras, su rebote y el roce de la pluma son valores estimados. Los lanzamientos no consideran el viento.
 - El vuelo del helicóptero responde igual en todos los mundos: es una licencia. Donde no hay aire, un aparato real no podría despegar. No considera viento, batería ni daños, y el polvo que levanta es estimado. Evita el relieve por su cuenta, pero no las rocas ni los árboles.
 - En los mundos con menos gravedad que la Luna, el rover usa la gravedad lunar (1,6 m/s²); con la real casi no tendría agarre. Su aceleración, su agarre, el sonido de sus motores y el polvo que levanta son estimados. El modelo no se vuelca ni sufre daños, y su presencia fuera de Marte es imaginaria.
-- En el Palacio de Topkapi, la planta es la del mapa, pero las alturas, las fachadas, la decoración y los muebles son una interpretación: no sirven como levantamiento del edificio. Las casas de Estambul son volúmenes simplificados.
+- En el Palacio de Topkapi, la planta es la del mapa, pero las alturas, las fachadas, la decoración y los muebles son una interpretación: no sirven como levantamiento del edificio. Los materiales, los árboles, el pasto y las nubes provienen de fotografías y escaneos de otros lugares. La luz indirecta (cuánto cielo ve cada punto y cuánta luz rebota en muros y pisos) se calculó de antemano en una grilla de 1 m, con un solo color de rebote. Las casas de Estambul son volúmenes simplificados.
 - Los perfiles de viento de los planetas gaseosos son aproximados y las manchas solares son generadas.
 - Las nubes terrestres provienen de una imagen fija; no representan el clima de la fecha.
 - Desde el espacio, el relieve se representa mediante iluminación. Solo hay terreno tridimensional en los lugares de aterrizaje.

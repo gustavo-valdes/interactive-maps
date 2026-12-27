@@ -3,7 +3,8 @@
 Uso: python -I tools/build_topkapi.py <dir>
 <dir> contiene lo que descarga fetch_sites.py (top_dem, top_near, top_far) y además, según CREDITS.md:
 osm/map.json (API de OpenStreetMap, 28.9765,41.0070 a 28.9915,41.0190), osm/city.json (edificios) y osm/coast.json (costa y puentes),
-iznik1.jpg e iznik2.jpg (paneles 447014 y 447016 del Met) y mat/<material>/c.jpg y n.jpg (ambientCG, 1K).
+iznik1.jpg e iznik2.jpg (paneles 447014 y 447016 del Met) mat/<material>/c.jpg y n.jpg (ambientCG, 1K)
+y ph/<material>__{Diffuse,nor_gl,AO,Rough,Displacement}.jpg (Poly Haven, 2K).
 """
 import json, os, sys
 import cv2, numpy as np
@@ -99,33 +100,42 @@ def city(skip):
     for w in js('coast.json'):
         if w['tags'].get('name') in ('Galata Köprüsü', 'Atatürk Köprüsü', '15 Temmuz Şehitler Köprüsü'): (x, y), (a, b), an = cv2.minAreaRect(ring(w['geometry']).astype(np.float32)); print(w['tags']['name'], round(x), round(-y), round(a), round(b), round(an, 1))
 
-S = 512
+S, ROWS = 1024, 5
 def textures():
-    """Dieciséis materiales en un atlas de 4 × 4: color y normales."""
-    rd = lambda m, k: cv2.imread(os.path.join(SRC, 'mat', m, k + '.jpg'))[..., ::-1].astype(np.float32); fit = lambda a: cv2.resize(a, (S, S), interpolation=cv2.INTER_AREA)
-    tone = lambda a, rgb, sat=1.: np.clip((lambda g: (g[..., None] + (a - g[..., None]) * sat) / a.mean((0, 1)).clip(1) * np.array(rgb))(a.mean(2)), 0, 255)
+    """Veinte materiales en un atlas de 4 × 5: color, y normales (rojo y verde) con rugosidad (azul). Fuentes: ambientCG y Poly Haven, CC0."""
+    fit = lambda a: cv2.resize(a, (S, S), interpolation=cv2.INTER_AREA); rd = lambda m, k: cv2.imread(os.path.join(SRC, 'mat', m, k + '.jpg'))[..., ::-1].astype(np.float32); ph = lambda m, k: fit(cv2.imread(os.path.join(SRC, 'ph', f'{m}__{k}.jpg'))[..., ::-1].astype(np.float32))
+    def tone(a, rgb, sat=1., con=1.): g = a.mean(2, keepdims=True); r = g.mean() + (g - g.mean()) * con + (a - g) * sat; return np.clip(r / r.mean((0, 1)).clip(1) * np.array(rgb), 0, 255)
     def slope(h, k): gx = (np.roll(h, -1, 1) - np.roll(h, 1, 1)) * k; gy = (np.roll(h, -1, 0) - np.roll(h, 1, 0)) * k; l = 1 / np.sqrt(1 + gx * gx + gy * gy); return np.dstack([127.5 - gx * l * 127.5, 127.5 + gy * l * 127.5, l * 255])
-    flat = np.dstack([np.full((S, S), 128.)] * 2 + [np.full((S, S), 255.)]); Y, X = np.mgrid[0:S, 0:S] / S; T = {}
-    T[0] = tone(fit(rd('Tiles139', 'c')), (186, 176, 156), .7), fit(rd('Tiles139', 'n'))                              # sillería de caliza
-    T[1] = tone(fit(rd('Bricks113A', 'c')), (142, 131, 114), .6), fit(rd('Bricks113A', 'n'))                          # mampostería
-    b, bn, r, rn = tone(fit(rd('Bricks105', 'c')), (158, 92, 66), 1.), fit(rd('Bricks105', 'n')), tone(fit(rd('Bricks113A', 'c')), (168, 156, 134), .6), fit(rd('Bricks113A', 'n')); k = (np.mod(Y * 2, 1) > .62)[..., None]; T[2] = np.where(k, b, r), np.where(k, bn, rn)      # hiladas alternadas de piedra y ladrillo
-    m = tone(fit(rd('Metal055A', 'c')), (128, 136, 141), .3); seam = np.minimum(np.mod(X * 4, 1), 1 - np.mod(X * 4, 1)) / 4; q = np.mod(Y * 2 + np.floor(X * 4) * .5, 1); lap = np.minimum(q, 1 - q) / 2; h = np.exp(-(seam / .007) ** 2) + .4 * np.exp(-(lap / .004) ** 2); v = np.random.default_rng(2).random((2, 4)); m = m * (1 - .32 * np.exp(-(seam / .012) ** 2) - .18 * np.exp(-(lap / .006) ** 2))[..., None] * (.9 + .2 * v[np.floor(np.mod(Y * 2 + np.floor(X * 4) * .5, 2)).astype(int), np.floor(X * 4).astype(int)])[..., None]; T[3] = m, slope(gaussian_filter(h, 1, mode='wrap') * 5, 1)   # planchas de plomo
-    a = fit(rd('Marble012', 'c')); T[4] = tone(a, (216, 216, 212), .5), flat                                          # mármol
+    flat = np.dstack([np.full((S, S), 128.)] * 2 + [np.full((S, S), 255.)]); Y, X = np.mgrid[0:S, 0:S] / S; T = {}; rng = np.random.default_rng(2); G = lambda a, r: gaussian_filter(a, r, mode='wrap')
+    def cloud(*rs): o = 0; [o := o + (lambda q: (q - q.mean()) / q.std())(G(rng.standard_normal((S, S)), r)) for r in rs]; return o / len(rs) ** .5
+    def scan(m, rgb, sat=1., con=1.): c = ph(m, 'Diffuse') * (.35 + .65 * ph(m, 'AO')[..., :1] / 255); return tone(c, rgb, sat, con), ph(m, 'nor_gl'), ph(m, 'Rough')[..., 0]
+    T[0] = scan('sandstone_blocks_08', (166, 157, 138), .75, 1.25); T[1] = scan('old_stone_wall', (142, 131, 114), .8, 1.1); T[13] = scan('castle_brick_07', (150, 92, 68), .75)
+    # Hiladas alternadas: dos de piedra y tres de ladrillo
+    a, b = scan('white_sandstone_blocks_02', (172, 163, 143), .8), scan('castle_brick_07', (150, 88, 66), .72); H = S // 2; o = []
+    for q, w in zip(a, b): q, w = q.reshape(S, S, -1), w.reshape(S, S, -1); st = cv2.resize(q[int(.0 * S):int(.226 * S)], (S, int(H * .58))).reshape(int(H * .58), S, -1); st2 = np.roll(cv2.resize(q[int(.44 * S):int(.665 * S)], (S, int(H * .58))).reshape(int(H * .58), S, -1), S // 3, 1); h = H - st.shape[0]; br = cv2.resize(w[int(.35 * S):int(.35 * S) + int(h * .75)], (S, h)).reshape(h, S, -1); br2 = np.roll(cv2.resize(w[int(.62 * S):int(.62 * S) + int(h * .75)], (S, h)).reshape(h, S, -1), 211, 1); o.append(np.vstack([st, br, st2, br2]).squeeze())
+    T[2] = tuple(o)
+    # Planchas de plomo con sus costuras, pátina y chorreaduras
+    m = tone(fit(rd('Metal055A', 'c')), (112, 118, 121), .35, 1.3); seam = np.minimum(np.mod(X * 4, 1), 1 - np.mod(X * 4, 1)) / 4; q = np.mod(Y * 2 + np.floor(X * 4) * .5, 1); lap = np.minimum(q, 1 - q) / 2; h = np.exp(-(seam / .008) ** 2) + .35 * np.exp(-(lap / .004) ** 2); v = rng.random((2, 4)); dent = cloud(18, 40)
+    run = cv2.resize(np.repeat(G(rng.standard_normal((1, S)), (0, 3)), 8, 0), (S, S)); run = run / run.std(); m = m * (1 - .35 * np.exp(-((seam - .010) / .010) ** 2) - .20 * np.exp(-(lap / .006) ** 2) + .05 * run + .06 * cloud(5, 60))[..., None] * (.88 + .24 * v[np.floor(np.mod(Y * 2 + np.floor(X * 4) * .5, 2)).astype(int), np.floor(X * 4).astype(int)])[..., None]; T[3] = np.clip(m, 0, 255), slope(G(h, 1.6) * 7 + dent * .55, 1), 150 + 22 * cloud(9, 50)
+    a = fit(rd('Marble012', 'c')); st = ph('yellow_plaster', 'Diffuse').mean(2); st = st / st.mean(); T[4] = np.clip(tone(a, (205, 201, 191), .15, .55) * (st ** .45)[..., None] * (lambda k: np.dstack([1 + .01 * k, np.ones((S, S)), 1 - .025 * k]))(cloud(40, 90)), 0, 255), slope(G(a.mean(2), 1.2) * .02 + cloud(2.2) * .08, 1), 95 + 26 * cloud(8, 40)          # mármol gastado
     def tile(f, x0, x1, y0, y1): i = cv2.imread(os.path.join(SRC, f))[..., ::-1].astype(np.float32); H, W = i.shape[:2]; c = fit(i[int(y0 * H):int(y1 * H), int(x0 * W):int(x1 * W)]); return seamless(c)
-    def seamless(c): w = 10; d = c.copy(); r = np.linspace(.5, 0, w)[None, :, None]; d[:, :w] = c[:, :w] * (1 - r) + c[:, ::-1][:, :w] * r; d[:, -w:] = c[:, -w:] * (1 - r[:, ::-1]) + c[:, :w][:, ::-1] * r[:, ::-1]; c = d.copy(); r = r.transpose(1, 0, 2); d[:w] = c[:w] * (1 - r) + c[::-1][:w] * r; d[-w:] = c[-w:] * (1 - r[::-1]) + c[:w][::-1] * r[::-1]; return d
-    T[5] = np.clip(tile('iznik1.jpg', *IZ1) * 1.12, 0, 255), flat; T[6] = np.clip(tile('iznik2.jpg', *IZ2) * 1.08, 0, 255), flat                      # azulejos de İznik
-    T[7] = tone(fit(rd('PavingStones070', 'c')), (150, 146, 136), .6), fit(rd('PavingStones070', 'n')); T[8] = tone(fit(rd('PavingStones128', 'c')), (196, 192, 182), .4), fit(rd('PavingStones128', 'n'))
-    T[9] = tone(fit(rd('Plaster001', 'c')), (212, 204, 188), 1.), fit(rd('Plaster001', 'n')); T[10] = tone(fit(rd('Wood049', 'c')), (104, 72, 46), .9), fit(rd('Wood049', 'n'))
-    # Lacería dorada: estrellas de ocho puntas sobre verde, para aleros y techos
-    def star(x, y): d = 9.; u, w = np.mod(x, 1) - .5, np.mod(y, 1) - .5; a1 = np.maximum(abs(u), abs(w)); a2 = (abs(u) + abs(w)) / np.sqrt(2); return a1, a2
-    a1, a2 = star(X * 4, Y * 4); e1, e2 = abs(a1 - .30), abs(a2 - .30); f1, f2 = star(X * 4 + .5, Y * 4 + .5); line = np.minimum.reduce([e1, e2, abs(np.minimum(f1, f2) - .17)]); g = np.exp(-(line / .022) ** 2); inn = np.maximum(a1, a2) < .30; rose = (np.hypot(np.mod(X * 4, 1) - .5, np.mod(Y * 4, 1) - .5) < .11)
-    base = np.where(inn[..., None], (150, 38, 30), (34, 78, 62)); base = np.where((np.minimum(f1, f2) < .17)[..., None], (32, 62, 120), base); base = np.where(rose[..., None], (206, 160, 62), base); T[11] = base * (1 - g[..., None]) + np.array((212, 168, 74)) * g[..., None], slope(gaussian_filter(g, 1, mode='wrap') * 5, 1)
-    T[12] = tone(fit(rd('RoofingTiles014A', 'c')), (168, 98, 68), .85), fit(rd('RoofingTiles014A', 'n')); T[13] = tone(fit(rd('Bricks105', 'c')), (160, 102, 76), 1.), bn
-    # Ventana con reja: vidrio oscuro con barras y marco
-    fx, fy = np.minimum(X, 1 - X), np.minimum(Y, 1 - Y); bar = np.minimum(abs(np.mod(X * 4 + .5, 1) - .5) / 4, abs(np.mod(Y * 6 + .5, 1) - .5) / 6); fr = np.minimum(fx, fy); c = np.zeros((S, S, 3)) + (30, 36, 42); c += (18 * np.clip(1 - abs(X + Y - 1) * 3, 0, 1))[..., None]; c = np.where((bar < .007)[..., None], (74, 72, 68), c); c = np.where((fr < .05)[..., None], (206, 200, 188), c); T[14] = c, slope(gaussian_filter((fr < .05) * 1. + (bar < .007) * .5, 1.2) * 5, 1)
-    # Vidriera de colores: pequeños rombos en yeso, para los interiores
-    u, w = np.mod((X + Y * .6) * 7, 1) - .5, np.mod((X - Y * .6) * 7, 1) - .5; lead = np.maximum(abs(u), abs(w)); ci = (np.floor((X + Y * .6) * 7) * 3 + np.floor((X - Y * .6) * 7) * 5).astype(int) % 6; pal = np.array([(200, 40, 34), (28, 80, 180), (232, 176, 44), (32, 140, 100), (226, 224, 210), (28, 120, 170)], float); c = pal[ci]; c = np.where((lead > .40)[..., None], (150, 146, 136), c); c = np.where((fr < .05)[..., None], (206, 200, 188), c); T[15] = c, flat
-    C = np.vstack([np.hstack([T[j * 4 + i][0] for i in range(4)]) for j in range(4)]); n = np.vstack([np.hstack([T[j * 4 + i][1] for i in range(4)]) for j in range(4)]); save_c('topkapi_t', C, 80); save_c('topkapi_n', n, 72); print('texturas', *[os.path.getsize(f'{OUT}/topkapi_{k}.webp') for k in 'tn'])
+    def seamless(c): w = 20; d = c.copy(); r = np.linspace(.5, 0, w)[None, :, None]; d[:, :w] = c[:, :w] * (1 - r) + c[:, ::-1][:, :w] * r; d[:, -w:] = c[:, -w:] * (1 - r[:, ::-1]) + c[:, :w][:, ::-1] * r[:, ::-1]; c = d.copy(); r = r.transpose(1, 0, 2); d[:w] = c[:w] * (1 - r) + c[::-1][:w] * r; d[-w:] = c[-w:] * (1 - r[::-1]) + c[:w][::-1] * r[::-1]; return d
+    fx, fy = np.minimum(X, 1 - X), np.minimum(Y, 1 - Y); joint = np.exp(-(np.minimum(fx, fy) / .006) ** 2); pillow = slope(-G(joint, 2) * 6 + cloud(30) * .30, 1)
+    for i, f, w, g in ((5, 'iznik1.jpg', IZ1, 1.05), (6, 'iznik2.jpg', IZ2, 1.02)): T[i] = np.clip(tile(f, *w) * g, 0, 255) * (1 - .35 * joint)[..., None], pillow, 42 + 130 * joint          # azulejos de İznik, vidriados
+    T[7] = tone(fit(rd('PavingStones070', 'c')), (138, 133, 123), .6, 1.1), fit(rd('PavingStones070', 'n')), np.full((S, S), 200.); T[8] = scan('marble_01', (182, 177, 165), .35, 1.5)
+    T[9] = np.clip(tone(fit(rd('Plaster001', 'c')), (205, 194, 172), 1.) * (st ** .8)[..., None], 0, 255), fit(rd('Plaster001', 'n')), np.full((S, S), 225.); T[10] = tone(fit(rd('Wood049', 'c')), (88, 60, 40), .9, 1.2), fit(rd('Wood049', 'n')), np.full((S, S), 150.)
+    # Lacería dorada en relieve sobre verde oscuro, envejecida
+    def star(x, y): u, w = np.mod(x, 1) - .5, np.mod(y, 1) - .5; return np.maximum(abs(u), abs(w)), (abs(u) + abs(w)) / np.sqrt(2)
+    a1, a2 = star(X * 4, Y * 4); f1, f2 = star(X * 4 + .5, Y * 4 + .5); line = np.minimum.reduce([abs(a1 - .30), abs(a2 - .30), abs(np.minimum(f1, f2) - .17)]); g = np.clip(1.6 - line / .022, 0, 1); inn = np.maximum(a1, a2) < .30; rr = np.hypot(np.mod(X * 4, 1) - .5, np.mod(Y * 4, 1) - .5); th = np.arctan2(np.mod(Y * 4, 1) - .5, np.mod(X * 4, 1) - .5); rose = np.clip((.15 + .035 * np.cos(8 * th) - rr) / .012, 0, 1); g = np.maximum(g, rose * (.55 + .45 * np.cos(8 * th) ** 2))
+    base = np.where(inn[..., None], (92, 34, 26), (30, 50, 40)); base = np.where((np.minimum(f1, f2) < .17)[..., None], (30, 44, 66), base); w = np.clip(.5 + .35 * cloud(3, 12, 45), 0, 1); T[11] = np.clip((base * (1 - g[..., None]) + np.array((176, 134, 62)) * g[..., None]) * (.62 + .55 * w)[..., None], 0, 255), slope(G(g, 2.2) * 9 + cloud(2) * .06, 1), 175 - 90 * g + 40 * (1 - w)
+    T[12] = scan('clay_roof_tiles_02', (150, 88, 60), .62)
+    # Ventana con reja: vidrio con barras y marco
+    bar = np.minimum(abs(np.mod(X * 4 + .5, 1) - .5) / 4, abs(np.mod(Y * 6 + .5, 1) - .5) / 6); fr = np.minimum(fx, fy); c = np.zeros((S, S, 3)) + (22, 26, 30); c = np.where((bar < .009)[..., None], np.array((52, 48, 43)) * (1 + .15 * cloud(3))[..., None], c); c = np.where((fr < .05)[..., None], T[4][0] * .92, c); T[14] = c, slope(G((fr < .05) * 1. + np.clip(1 - bar / .009, 0, 1) * .8, 2) * 8 + cloud(60) * .5, 1), np.where((bar < .009) | (fr < .05), 170, 18)
+    # Vidriera de colores en yeso, para los interiores
+    u, w = np.mod((X + Y * .6) * 7, 1) - .5, np.mod((X - Y * .6) * 7, 1) - .5; lead = np.maximum(abs(u), abs(w)); ci = (np.floor((X + Y * .6) * 7) * 3 + np.floor((X - Y * .6) * 7) * 5).astype(int) % 6; pal = np.array([(170, 34, 28), (26, 66, 150), (214, 158, 44), (30, 112, 80), (212, 208, 190), (26, 98, 140)], float); c = pal[ci] * (1 + .16 * cloud(4, 14))[..., None]; k = (lead > .39) | (fr < .05); c = np.where(k[..., None], (158, 150, 134), c); T[15] = np.clip(c, 0, 255), slope(G(k * 1., 2) * 8, 1), np.where(k, 220, 30)
+    T[16] = scan('large_sandstone_blocks_01', (128, 128, 128), 1.); T[17] = scan('leafy_grass', (92, 100, 58), .9, 1.1); T[18] = scan('sparse_grass', (74, 78, 46), .9, 1.3); T[19] = T[9]
+    n3 = lambda t: np.dstack([t[1][..., 0], t[1][..., 1], np.clip(t[2], 0, 255)]); C, N = [np.vstack([np.hstack([f(T[j * 4 + i]) for i in range(4)]) for j in range(ROWS)]) for f in (lambda t: t[0], n3)]; half = lambda a: cv2.resize(a.astype(np.float32), None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    save_c('topkapi_t', half(C), 80); save_c('topkapi_n', half(N), 76); save_c('topkapi_tt', C, 80); save_c('topkapi_nn', N, 72); print('texturas', *[os.path.getsize(f'{OUT}/topkapi_{k}.webp') for k in ('t', 'n', 'tt', 'nn')])
 IZ1, IZ2 = (.4185, .6115, .3790, .6045), (.5070, .7905, .2270, .4775)                       # una baldosa de cada panel: x0, x1, y0, y1
 
 todo = sys.argv[2:] or ['relief', 'plan', 'textures']
