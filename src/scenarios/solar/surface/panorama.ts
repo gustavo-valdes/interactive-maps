@@ -41,7 +41,7 @@ export class Panorama {
   private rt: WebGLRenderTarget[]; private front = 0; private row = -1; private mix = 1; private age = 0
   private scene = new Scene(); private cam = new OrthographicCamera(-1, 1, 1, -1, 0, 1); private mat: ShaderMaterial; private show: ShaderMaterial
   private sun = new Vector3(0, 9, 0); private light = -1; private H: number; private W: number
-  private uT = { value: 0 }; private uPrev = { value: null as unknown }; private uKeep = { value: 0 }; private uSeed = { value: 0 }; private pass = 0; private made = [1, 1]; private lit = 1
+  private uT = { value: 0 }; private uPrev = { value: null as unknown }; private uKeep = { value: 0 }; private uSeed = { value: 0 }; private uCam = { value: new Vector3() }; private from = [new Vector3(), new Vector3()]; private pass = 0; private made = [1, 1]; private lit = 1
   static async create(u: Record<string, IUniform>, mobile: boolean) { return new Panorama(u, await puffs(), mobile) }
 
   private constructor(private u: Record<string, IUniform>, private noise: Data3DTexture, private mobile: boolean) {
@@ -50,10 +50,10 @@ export class Panorama {
     u.tPuff = { value: noise }
     const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3))
     this.mat = new ShaderMaterial({
-      uniforms: { ...u, uT: this.uT, tPrev: this.uPrev, uKeep: this.uKeep, uSeed: this.uSeed }, depthTest: false, depthWrite: false, blending: NoBlending, defines: { N: mobile ? 150 : 230 },
+      uniforms: { ...u, uT: this.uT, tPrev: this.uPrev, uKeep: this.uKeep, uSeed: this.uSeed, uCam: this.uCam }, depthTest: false, depthWrite: false, blending: NoBlending, defines: { N: mobile ? 150 : 230 },
       vertexShader: 'varying vec2 vU; void main(){ vU = position.xy*.5+.5; gl_Position = vec4(position.xy, 0., 1.); }',
       fragmentShader: `precision highp sampler3D;\n${CLOUD_H}\n${SKY_GLSL}\n${MAP}
-varying vec2 vU; uniform sampler2D tPrev; uniform float uKeep, uSeed; uniform sampler3D tPuff; uniform vec3 uTop, uMid, uDeep, uSunC, uAmbC;
+varying vec2 vU; uniform sampler2D tPrev; uniform float uKeep, uSeed; uniform sampler3D tPuff; uniform vec3 uTop, uMid, uDeep, uSunC, uAmbC, uCam;
 float puff(vec3 p, float l){ return textureLod(tPuff, p, l).r; }
 /* Densidad: distancia vertical al techo de la nube, erosionada por tres tamaños de abombamiento. */
 float dens(vec3 p, float t, out float h){
@@ -70,7 +70,7 @@ void main(){
   // fases para tres órdenes de dispersión, cada vez más difusos
   float p0 = mix(hg(mu, .78), hg(mu, -.18), .32), p1 = mix(hg(mu, .39), hg(mu, -.09), .32), p2 = .0796;
     for (int i=0;i<N;i++){
-    vec3 p = d*t; float x = dens(p, t, h), ds = (t*${mobile ? '.040' : '.026'}+14.)*(.72+.56*fract(jt*17.+float(i)*.618));
+    vec3 p = uCam+d*t; float x = dens(p, t, h), ds = (t*${mobile ? '.040' : '.026'}+14.)*(.72+.56*fract(jt*17.+float(i)*.618));
     // Lejos de la capa se avanza según la distancia que falta; junto a ella el paso se acorta para no saltarse las torres
     if (x <= 0.) { t += max(min(ds*1.6, 520.+t*.011), (-h-1000.)*.5); if (t > 260000. || (d.y > 0. && p.y > 9500.)) break; continue; }
     ds = min(ds, 420.+t*.008);
@@ -86,15 +86,17 @@ void main(){
 }` })
     const tri = new Mesh(g, this.mat); tri.frustumCulled = false; this.scene.add(tri)
     this.show = new ShaderMaterial({
-      uniforms: { ...u, tA: { value: this.rt[0].texture }, tB: { value: this.rt[1].texture }, uMix: { value: 1 }, uLit: { value: new Vector2(1, 1) }, uPan: { value: 0 }, uPx: { value: new Vector2(1 / this.W, 1 / this.H) } }, side: BackSide, transparent: true, depthWrite: false,
+      uniforms: { ...u, tA: { value: this.rt[0].texture }, tB: { value: this.rt[1].texture }, uMix: { value: 1 }, uLit: { value: new Vector2(1, 1) }, uPan: { value: 0 }, uFrom: { value: this.from }, uPx: { value: new Vector2(1 / this.W, 1 / this.H) } }, side: BackSide, transparent: true, depthWrite: false,
       blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: SrcAlphaFactor, blendSrcAlpha: OneFactor, blendDstAlpha: OneFactor,
       vertexShader: '#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position, 1.);\n#include <logdepthbuf_vertex>\n}',
       fragmentShader: `#include <common>\n#include <logdepthbuf_pars_fragment>\n${SKY_GLSL}\n${MAP}
-varying vec3 vD; uniform sampler2D tA, tB; uniform vec2 uLit; uniform float uMix, uPan, uFlash; uniform vec2 uPx; uniform vec3 uFlashP, uDeep;
+varying vec3 vD; uniform sampler2D tA, tB; uniform vec2 uLit; uniform float uMix, uPan, uFlash; uniform vec2 uPx; uniform vec3 uFlashP, uDeep, uEye, uFrom[2];
+/* Corrige lo que se ha desplazado el observador desde que se calculó el panorama, como si las nubes estuvieran a la altura media de la capa. */
+vec2 at(vec3 d, vec3 o){ float t = d.y < 0. ? min((max(uEye.y, -900.)+1050.)/max(-d.y, 1e-4), 6e4) : 6e4; d = normalize(d*t+uEye-o); return vec2(atan(d.x, -d.z)/6.2831853+.5, vOf(asin(clamp(d.y, -1., 1.)))); }
 void main(){
 #include <logdepthbuf_fragment>
-  vec3 d = normalize(vD); float e = asin(clamp(d.y, -1., 1.)); if (e > ${TOP}) discard; vec2 p = vec2(atan(d.x, -d.z)/6.2831853+.5, vOf(e));
-  vec4 c = vec4(0); for (int i=0;i<4;i++){ vec2 q = p+vec2(i<2 ? -.75 : .75, i==0||i==2 ? -.75 : .75)*uPx; c += .25*mix(textureLod(tA, q, 0.)*vec4(vec3(uLit.x), 1.), textureLod(tB, q, 0.)*vec4(vec3(uLit.y), 1.), uMix); } float f = max(0., dot(d, normalize(uFlashP+vec3(0,1e-2,0)))); c.rgb += vec3(.7,.78,1.)*uFlash*pow(f, 130.)*(1.-c.a)*.8;
+  vec3 d = normalize(vD); float e = asin(clamp(d.y, -1., 1.)); if (e > ${TOP}) discard; vec2 pa = at(d, uFrom[0]), pb = at(d, uFrom[1]);
+  vec4 c = vec4(0); for (int i=0;i<4;i++){ vec2 q = vec2(i<2 ? -.75 : .75, i==0||i==2 ? -.75 : .75)*uPx; c += .25*mix(textureLod(tA, pa+q, 0.)*vec4(vec3(uLit.x), 1.), textureLod(tB, pb+q, 0.)*vec4(vec3(uLit.y), 1.), uMix); } float f = max(0., dot(d, normalize(uFlashP+vec3(0,1e-2,0)))); c.rgb += vec3(.7,.78,1.)*uFlash*pow(f, 130.)*(1.-c.a)*.8;
   gl_FragColor = vec4((tone(c.rgb)+(dith(gl_FragCoord.xy)-.5)/255.)*uPan, mix(1., c.a, uPan));
 }` })
     this.mesh = new Mesh(new SphereGeometry(5.5e5, 64, 48), this.show); this.mesh.renderOrder = 9; this.mesh.frustumCulled = false
@@ -110,15 +112,15 @@ void main(){
     const sun = this.u.uSunL.value as Vector3
     if (this.row < 0) {
       // Con el Sol quieto se promedian seis pasadas para quitar el grano; luego se rehace cada cierto tiempo, porque las nubes avanzan
-      const still = this.done && sun.distanceTo(this.sun) < .012 && Math.abs(L.y - this.light) < .06 * L.y + .002, more = still && this.pass < 6
+      const at = this.u.uEye.value as Vector3, eye = at.lengthSq() < 9e6 ? at : this.uCam.value, still = this.done && eye.distanceTo(this.uCam.value) < 20 && sun.distanceTo(this.sun) < .012 && Math.abs(L.y - this.light) < .06 * L.y + .002, more = still && this.pass < 6
       if (still && !more && this.age < 30) return
-      if (!more) { this.pass = 0; this.age = 0; this.uT.value = this.u.uT.value; this.sun.copy(sun); this.light = L.y }
+      if (!more) { this.pass = 0; this.age = 0; this.uT.value = this.u.uT.value; this.sun.copy(sun); this.light = L.y; this.uCam.value.copy(eye) }
       this.lit = lit; this.row = 0; this.uKeep.value = this.pass / (this.pass + 1); this.uSeed.value = this.pass * .618; this.uPrev.value = this.rt[this.front].texture; this.pass++
     }
     const n = fast ? Math.ceil(this.H / (this.mobile ? 24 : 40)) : Math.ceil(this.H / (this.mobile ? 96 : 128)), t = this.rt[1 - this.front], xr = r.xr.enabled, old = r.getRenderTarget(), auto = r.autoClear
     t.scissor.set(0, this.row, this.W, n); r.xr.enabled = false; r.autoClear = false; r.setRenderTarget(t); r.render(this.scene, this.cam); r.setRenderTarget(old); r.xr.enabled = xr; r.autoClear = auto
     this.row += n
-    if (this.row >= this.H) { this.row = -1; this.front = 1 - this.front; this.made[this.front] = this.lit; if (this.done) this.mix = 0; else s.uMix.value = this.front; this.done = true; this.probe(r, t, sun) }
+    if (this.row >= this.H) { this.row = -1; this.front = 1 - this.front; this.made[this.front] = this.lit; this.from[this.front].copy(this.uCam.value); if (this.done) this.mix = 0; else s.uMix.value = this.front; this.done = true; this.probe(r, t, sun) }
   }
   /** Lee cuánta luz del Sol pasa entre las nubes, para atenuar su resplandor. */
   private probe(r: WebGLRenderer, t: WebGLRenderTarget, sun: Vector3) {

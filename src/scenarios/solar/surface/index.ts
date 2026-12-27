@@ -54,7 +54,7 @@ export function findSun(f: (ms: number) => number, from: number, day: number, ta
 /** Entorno de un sitio: relieve o nubes, cielo, luces y objetos. */
 class World {
   root = new Group(); u: Record<string, IUniform>; light: SkyLight; terrain?: Terrain; dome?: Mesh; sea?: Mesh; pan?: Panorama; storm?: Lightning; lamps: ReturnType<typeof lights>
-  ready = false; progress = 0; failed = false; blocks: Rock[] = []; toss: Toss | null = null; heli: Heli | null = null; rover: Rover | null = null
+  ready = false; told = false; progress = 0; failed = false; blocks: Rock[] = []; toss: Toss | null = null; heli: Heli | null = null; rover: Rover | null = null
   constructor(public site: Site, public b: BodyView, private mobile: boolean) {
     const a = site.air, k = (i: number) => a ? a.br[i] + (a.ab?.[i] ?? 0) + a.be[i] : 0
     this.light = new SkyLight(a, b.data.R)
@@ -71,6 +71,8 @@ class World {
     // El rover se descarga en paralelo. Si falla, el lugar funciona igual
     const car: Rover = new Rover({ height: (x, z) => this.ground(x, z), depth: (x, z) => this.depth(x, z), g: b.data.gm / b.data.R ** 2 * 1000, radius: site.clouds ? DECK - 2 : RANGE, get rocks() { return self.terrain?.rocks ?? [] }, get blocks() { return self.blocks.filter(o => !car.blocks.includes(o)) } })
     const model = car.load(u, !!site.air || !!site.clouds, this.mobile).then(() => true, e => { console.warn('Rover:', e); return false })
+    const wing: Heli = new Heli({ height: (x, z) => this.floor(x, z), solid: (x, z) => this.solid(x, z), deck: !!site.clouds, get posts() { const p = site.prop ? [{ x: 0, z: 0, r: site.prop === 'apolo' ? 3.6 : 2, h: site.prop === 'apolo' ? 4.4 : 3 }] : []; if (self.rover) { const q = self.rover.drive.p; p.push({ x: q.x, z: q.z, r: 2.3, h: 2.6 }) } return p } })
+    const craft = wing.load(u, !!site.air || !!site.clouds).then(() => true, e => { console.warn('Helicóptero:', e); return false })
     if (site.clouds) {
       const t = await cloudTexture(); u.tCloud.value = t; this.progress = .6
       this.sea = cloudSea(u, site.clouds, b.data.R, this.mobile); this.pan = await Panorama.create(u, this.mobile); this.root.add(this.sea, platform(u), this.pan.mesh); if (site.clouds.storm) this.storm = new Lightning()
@@ -82,11 +84,12 @@ class World {
       if (site.water && tile) { const v = this.terrain.river!, g = await waterMesh(v, (x, z) => this.height(x, z), b.data.R, this.mobile); this.root.add(waterSurface(g, waterMaterial(site.water, u, tile, site.ground!.files.includes('c'), !!site.air))) }
       if (site.plumes && tile) { const p: Plume[] = site.plumes.list.map(([x, z, w, h, a]) => ({ x, y: this.height(x, z) - (site.plumes!.jet ? 14 : 1), z, w, h, a })); this.root.add(plumes(p, u, tile, site.plumes.jet, !!site.air)) }
       if (site.prop) { const o = site.prop === 'apolo' ? await apollo(u) : venera(u); o.position.y = this.height(0, 0) + (site.prop === 'apolo' ? -.06 : -.05); o.rotation.y = site.prop === 'apolo' ? .3 : .6; this.root.add(o) }
-      if (site.heli) { const t = this.terrain, h = this.heli = new Heli({ height: (x, z) => t.surface(x, z), g: b.data.gm / b.data.R ** 2 * 1000 }); await h.load(u); h.put(site.heli[0], site.heli[1], -site.heading * Math.PI / 180 + .5); this.blocks.push(h.block); this.root.add(h.root) }
       const eye = s.landing.eye; this.toss = new Toss({ site, g: b.data.gm / b.data.R ** 2 * 1000, eye, root: this.root, u, blocks: this.blocks, pebbles: this.terrain.pebbles, height: (x, z) => self.ground(x, z), depth: (x, z) => self.depth(x, z) }, s.sound)
       this.toss.onMessage = t => { s.hud.notice(t); s.panel.toast(t) }; this.toss.onState = () => { s.hud.sync(); if (this.toss!.dropping) s.panel.veil(true); s.panel.draw() }
     }
+    const flies = await craft, perch = () => { this.perch(wing); this.heli = wing; this.blocks.push(wing.block); this.root.add(wing.root) }; if (flies && site.heli) perch()
     if (await model) { this.park(car); this.rover = car; this.blocks.push(...car.blocks); this.root.add(car.root) }
+    if (flies && !site.heli) perch()
     if (site.air) { this.dome = skyDome(u, !!site.clouds, !!site.air.cover); this.root.add(this.dome) }
     s.ctx.renderer.shadowMap.enabled = true; this.progress = .95; this.root.visible = true
     await s.ctx.renderer.compileAsync(this.root, s.ctx.camera, s.ctx.scene).catch(() => {})
@@ -111,6 +114,26 @@ class World {
     }
     car.put(x, z, yaw)
   }
+  /** Deja el helicóptero cerca de quien llega, sin tapar el rover ni su camino. */
+  private perch(w: Heli) {
+    const { site } = this, h = -site.heading * Math.PI / 180, car = this.rover?.drive; if (site.heli) return w.put(site.heli[0], site.heli[1], h + .5)
+    if (site.clouds) { const a = h + .30, d = DECK - 5; return w.put(-Math.sin(a) * d, -Math.cos(a) * d, h) }
+    let best = Infinity, x = 0, z = 0; const all = [...new Set([...this.blocks, ...this.terrain!.rocks])]
+    for (const d of [5, 4.3, 5.8, 6.8, 8, 10, 13]) for (const q of [.38, .26, .5, .14, .62, -.12, -.26, .8, -.4, 1.1, -.7, 1.6, -1.2]) {
+      const X = this.home[0] - Math.sin(h + q) * d, Z = this.home[1] - Math.cos(h + q) * d, e = .5, s = Math.hypot(this.ground(X + e, Z) - this.ground(X - e, Z), this.ground(X, Z + e) - this.ground(X, Z - e)) / (2 * e)
+      let c = s * 8 + Math.max(0, Math.abs(q) - .5) * 5 + (q < 0 ? .8 : 0) + Math.abs(d - 5) * .15; if (this.depth(X, Z) > -.1 || this.depth(X + 1, Z) > 0 || this.depth(X - 1, Z) > 0 || this.depth(X, Z + 1) > 0 || this.depth(X, Z - 1) > 0) c += 50
+      for (const o of all) { const f = Math.hypot(o.x - X, o.z - Z) - o.r; if (f < .75) c += (o.h ?? 1) > .06 ? 5 : .2 }
+      if (car) { const u = X - car.p.x, v = Z - car.p.z, f = -u * Math.sin(car.yaw) - v * Math.cos(car.yaw), l = Math.abs(u * Math.cos(car.yaw) - v * Math.sin(car.yaw)); if (Math.hypot(u, v) < 3.6) c += 20; if (f > 0 && f < 12 && l < 2.2) c += 6 }
+      if (c < best) { best = c; x = X; z = Z }
+    }
+    w.put(x, z, h + .5)
+  }
+  /** Altura mínima de vuelo: el suelo, algo sobre los líquidos y, sin suelo, un embudo que baja desde la baranda de la plataforma. */
+  floor(x: number, z: number) {
+    if (this.site.clouds) { const r = Math.hypot(x, z) - DECK; return r < -.6 ? 0 : r < 1.6 ? 1.5 : Math.max(-LIMIT.drop, 1.5 - (r - 1.6) * .7) }
+    return this.ground(x, z) + (this.terrain!.river ? Math.max(0, this.depth(x, z) + .5) : 0)
+  }
+  solid(x: number, z: number) { return this.site.clouds ? Math.hypot(x, z) < DECK - .6 : !this.terrain!.river || this.depth(x, z) < -.05 }
   /** Punto de llegada. */
   get home(): [number, number] { const { site } = this, a = site.heading * Math.PI / 180; return site.clouds ? [Math.sin(a) * (DECK - 1.1), -Math.cos(a) * (DECK - 1.1)] : site.start }
   height(x: number, z: number) { return this.terrain?.height(x, z) ?? 0 }
@@ -238,35 +261,49 @@ export class Landing {
   pilot(on = !this.piloting) {
     const h = this.heli, s = this.s, xr = s.ctx.renderer.xr.isPresenting; if (!h || on === h.piloting || this.driving) return
     if (on) {
-      if (this.air) return; this.w!.toss?.release(); this.post.copy(this.eye); this.look0 = [this.yaw, this.pitch]; h.piloting = true; h.close = !xr && !this.fromGround
+      if (this.air) return; this.w!.toss?.release(); this.post.copy(this.eye); this.look0 = [this.yaw, this.pitch]; h.piloting = true; h.aboard = false; h.close = !xr && !this.fromGround
       if (!xr && !s.ctx.input.gyro.active) { this.pitch = -.2; this.yaw = Math.atan2(-(h.flight.p.x - this.eye.x), -(h.flight.p.z - this.eye.z)) }
-      if (!this.hinted || xr) { this.hinted = true; const t = xr ? 'Palanca derecha: subir y bajar. Palanca izquierda: avanzar hacia donde miras.' : matchMedia('(pointer: coarse)').matches ? 'Mantén «Subir» para despegar. La palanca lo lleva hacia donde miras.' : 'Mantén Espacio o R para despegar y F para bajar. W A S D lo lleva hacia donde miras; con Mayús va más rápido.'; s.hud.notice(t); s.panel.toast(t) }
-    } else { const away = h.flight.up; h.piloting = false; this.eye.copy(this.post); this.ground = this.eye.y - EYE; if (h.close && !s.ctx.input.gyro.active) { this.yaw = this.look0[0]; this.pitch = this.look0[1] } if (away) s.hud.notice('El Ingenuity aterriza por su cuenta. Puedes volver a pilotarlo desde aquí.') }
+      if (!this.hinted || xr) { this.hinted = true; const t = xr ? 'Palanca derecha: subir y bajar. Palanca izquierda: avanzar hacia donde miras.' : matchMedia('(pointer: coarse)').matches ? 'Mantén «Subir» para despegar. La palanca lo lleva hacia donde miras.' : 'Mantén Espacio o R para despegar y F para bajar. W A S D lo lleva hacia donde miras; con Mayús va más rápido. C cambia la vista.'; s.hud.notice(t); s.panel.toast(t) }
+    } else {
+      const away = h.flight.up, p = h.flight.p; h.piloting = false; this.vy = 0
+      if (!away && h.close && !xr) {                                                       // en el suelo, se sigue a pie desde donde quedó
+        const a = this.heading(); let best = Infinity; for (const q of [0, .7, -.7, 1.5, -1.5, 2.3, -2.3, 3.1]) { const x = p.x + Math.sin(a + q) * 1.9, z = p.z + Math.cos(a + q) * 1.9; let c = Math.abs(q) * .3 + Math.abs(this.w!.ground(x, z) - p.y) + (this.w!.depth(x, z) > .3 ? 20 : 0) + (this.site!.clouds && Math.hypot(x, z) > DECK - .4 ? 50 : 0); for (const o of this.w!.blocks) if (o !== h.block && Math.hypot(o.x - x, o.z - z) < o.r + .35) c += 5; if (c < best) { best = c; this.eye.set(x, 0, z) } }
+        this.ground = this.w!.ground(this.eye.x, this.eye.z); this.eye.y = this.ground + EYE; if (!s.ctx.input.gyro.active) { this.yaw = Math.atan2(this.eye.x - p.x, this.eye.z - p.z); this.pitch = -.25 }
+      } else {
+        this.eye.copy(this.post); this.ground = this.eye.y - EYE; if (h.close && !s.ctx.input.gyro.active) { this.yaw = this.look0[0]; this.pitch = this.look0[1] }
+        if (away) s.hud.notice('El helicóptero vuelve solo a su punto de despegue. Puedes retomar el mando cuando quieras.')
+      }
+    }
     s.ctx.input.touchLift = 0; s.hud.sync(); s.panel.draw()
   }
   private fromGround = false
-  /** Alterna entre seguir al helicóptero de cerca y mirarlo desde el suelo. */
-  camera() { if (this.driving) { if (!this.s.ctx.renderer.xr.isPresenting) { const r = this.rover!; r.mast = !r.mast; if (!this.s.ctx.input.gyro.active) this.pitch = r.mast ? -.06 : TILT; this.s.hud.sync() } return } const h = this.heli; if (!h?.piloting || this.s.ctx.renderer.xr.isPresenting) return; this.fromGround = h.close; h.close = !h.close; if (h.close && !this.s.ctx.input.gyro.active) this.pitch = -.2; this.s.hud.sync() }
+  /** Cambia la vista. Con el helicóptero: de cerca, desde a bordo y desde el suelo. */
+  camera() { if (this.driving) { if (!this.s.ctx.renderer.xr.isPresenting) { const r = this.rover!; r.mast = !r.mast; if (!this.s.ctx.input.gyro.active) this.pitch = r.mast ? -.06 : TILT; this.s.hud.sync() } return } const h = this.heli; if (!h?.piloting || this.s.ctx.renderer.xr.isPresenting) return; if (h.close && !h.aboard) h.aboard = true; else if (h.aboard) { h.aboard = false; h.close = Math.hypot(h.flight.p.x - this.post.x, h.flight.p.z - this.post.z) > LIMIT.sight } else h.close = true; this.fromGround = !h.close; if (h.close && !this.s.ctx.input.gyro.active) this.pitch = h.aboard ? -.12 : -.2; this.s.hud.sync() }
   /** Vehículo al que se apunta, si no se conduce otro: devuelve cómo tomar el mando. */
   vehicle(dir: Vector3) { if (this.busy || !this.landed) return null; const d = this.inSite(dir); return this.heli?.hit(this.eye, d) ? () => this.pilot(true) : this.rover?.hit(this.eye, d) ? () => this.ride(true) : null }
   private fly(dt: number, xr: boolean) {
     const s = this.s, h = this.w!.heli!, inp = s.ctx.input, f = h.flight, on = h.piloting, m = inp.move, len = Math.min(1, Math.hypot(m.x, m.z)), c = Math.cos(this.yaw), n = Math.sin(this.yaw)
-    if (on && !h.close && Math.hypot(f.p.x - this.post.x, f.p.z - this.post.z) > LIMIT.sight * 1.7) h.close = !xr
-    const pace = len > .02 ? (matchMedia('(pointer: coarse)').matches || xr || inp.run ? 1 : .55) : 0, stick = on ? { x: (m.x * c + m.z * n) * pace, z: (-m.x * n + m.z * c) * pace, lift: Math.max(-1, Math.min(1, inp.lift)) } : { x: 0, z: 0, lift: -1 }
-    if (!on && !f.up) stick.lift = 0
-    const r = h.update(dt, stick, this.heading(), h.close ? LIMIT.radius : LIMIT.sight), d = tv.copy(f.p).sub(this.eye).length()
-    if (r === 'toca') { if (on) { s.hud.notice(f.report); s.panel.toast(f.report) } this.w!.toss?.wash(f.p, 1); s.sound.impact(.017, 240, d, 0, .25, false) }
+    if (on && !h.close && Math.hypot(f.p.x - this.post.x, f.p.z - this.post.z) > LIMIT.sight * 1.7) { h.close = !xr; s.hud.sync() }
+    const pace = len > .02 ? (matchMedia('(pointer: coarse)').matches || xr || inp.run ? 1  : .5) : 0, stick = on ? { x: (m.x * c + m.z * n) * pace, z: (-m.x * n + m.z * c) * pace, lift: Math.max(-1, Math.min(1, inp.lift)) } : f.up ? f.auto() : { x: 0, z: 0, lift: 0 }
+    const near = on && !h.close, up = f.up, r = h.update(dt, stick, on ? this.heading() : Math.atan2(-stick.x, -stick.z), near ? LIMIT.sight : LIMIT.radius, near ? this.post.x : 0, near ? this.post.z : 0), d = tv.copy(f.p).sub(this.eye).length(), air = this.site!.sound.air, thick = air && !this.site!.clouds && this.w!.solid(f.p.x, f.p.z)
+    if (on && up !== f.up) s.hud.sync()
+    if (on && f.up && f.log.time > 12 && !this.w!.told) { this.w!.told = true; const t = FACT[this.site!.id!] ?? FACT[this.body!.data.id] ?? (this.site!.clouds ? FACT.gas : FACT.vacío); s.hud.notice(t); s.panel.toast(t) }
+    if (r === 'toca') { if (on) { s.hud.notice(f.report); s.panel.toast(f.report) } if (thick) this.w!.toss?.wash(f.p, 1); s.sound.impact(Math.max(.017, Math.min(1, air)), 340, Math.min(d, 4), 0, .25, false) }
     if (r === 'borde' && performance.now() - this.edge > 2e4) { this.edge = performance.now(); const t = h.close ? `Llegaste al límite de la zona de vuelo: ${LIMIT.radius} m.` : `Desde el suelo se pilota hasta ${LIMIT.sight} m de distancia, para no perderlo de vista.`; s.hud.notice(t); s.panel.toast(t) }
-    if (f.rotor > .55 && f.height < 3) this.w!.toss?.wash(f.p, (1 - f.height / 3) * f.rotor * Math.min(1, dt * 30))
-    const dir = tv.copy(f.p).sub(this.eye), a = this.heading(); s.sound.rotor(f.rotor, d, d > .1 ? (dir.x * Math.cos(a) - dir.z * Math.sin(a)) / d * .7 : 0, f.up ? Math.hypot(f.a.x, f.a.z) / 1.4 : 0)
+    if (thick && f.rotor > .55 && f.height < 3) this.w!.toss?.wash(f.p, (1 - f.height / 3) * f.rotor * Math.min(1, dt * 30))
+    const dir = tv.copy(f.p).sub(this.eye), a = this.heading(); s.sound.rotor(f.rotor, d, d > .1 ? (dir.x * Math.cos(a) - dir.z * Math.sin(a)) / d * .7 : 0, f.up ? Math.min(1.4, Math.hypot(f.a.x, f.a.z) / 6 + Math.hypot(f.v.x, f.v.z) / LIMIT.speed * .7) : 0, air > 0, on && h.close)
   }
   /** Vista mientras se pilota. */
   private chase(dt: number, xr: boolean) {
     const s = this.s, h = this.w!.heli!, inp = s.ctx.input, gyro = inp.gyro.active, f = s.flight, p = h.flight.p; this.yaw += inp.look.y
-    this.pitch = gyro || xr ? this.pitch * Math.exp(-dt * 4) : Math.min(h.close ? .35 : 1.5, Math.max(-1.4, this.pitch + inp.look.x)); inp.look.set(0, 0, 0)
+    this.pitch = gyro || xr ? this.pitch * Math.exp(-dt * 4) : Math.min(h.close && !h.aboard ? .35 : 1.5, Math.max(-1.4, this.pitch + inp.look.x)); inp.look.set(0, 0, 0)
+    if (h.aboard && h.close && !xr) {
+      const a = this.heading(); this.eye.set(p.x - Math.sin(a) * NOSE[0], p.y + NOSE[1], p.z - Math.cos(a) * NOSE[0]); this.alt = 0; this.at.copy(this.local(this.eye)); this.place(this.at)
+      this.face(this.yaw, this.pitch, f.quat); if (!gyro && !calm.matches) f.quat.premultiply(h.lean(.6, tq)); f.quat.premultiply(this.Sq); return
+    }
     if (h.close && !xr) {
-      const face = this.face(this.yaw, this.pitch, new Quaternion()).multiply(inp.gyro.head), D = innerWidth < innerHeight ? 3.7 : 2.9, back = new Vector3(0, 0, D).applyQuaternion(face), up = new Vector3(0, .1, 0).applyQuaternion(face)
-      const x = p.x + back.x + up.x, z = p.z + back.z + up.z; this.eye.set(x, Math.max(this.w!.terrain!.surface(x, z) + .3, p.y + .28 + back.y + up.y), z)
+      const face = this.face(this.yaw, this.pitch, new Quaternion()).multiply(inp.gyro.head), D = (innerWidth < innerHeight ? 3.7 : 2.9) + Math.hypot(h.flight.v.x, h.flight.v.z) * .035, back = new Vector3(0, 0, D).applyQuaternion(face), up = new Vector3(0, .1, 0).applyQuaternion(face)
+      const x = p.x + back.x + up.x, z = p.z + back.z + up.z; this.eye.set(x, Math.max(this.w!.floor(x, z) + .3, p.y + .28 + back.y + up.y), z)
     } else {
       this.eye.copy(this.post)
       if (!gyro && !xr && h.flight.up) { const d = tv2.copy(p).sub(this.eye); let q = Math.atan2(-d.x, -d.z) - this.yaw; q = Math.atan2(Math.sin(q), Math.cos(q)); const k = 1 - Math.exp(-dt * 3); this.yaw += q * k; this.pitch += (Math.atan2(d.y, Math.hypot(d.x, d.z)) - .1 - this.pitch) * k }
@@ -373,14 +410,14 @@ export class Landing {
     if (pace > 1e-5) { const h = heading(inp.gyro.head); v.x -= Math.sin(h) * pace; v.y -= Math.cos(h) * pace }          // pasos reales, hacia donde se mira
     if (v.lengthSq() > 1e-10) {
       const c = Math.cos(this.yaw), s = Math.sin(this.yaw); let x = e.x + v.x * c + v.y * s, z = e.z - v.x * s + v.y * c
-      for (const o of w.blocks) { const dx = x - o.x, dz = z - o.z, r = o.r + .3, q = Math.hypot(dx, dz); if (q < r && q > 1e-4) { x = o.x + dx / q * r; z = o.z + dz / q * r } }
+      for (const o of w.blocks) { const dx = x - o.x, dz = z - o.z, r = o.r + .3, q = Math.hypot(dx, dz); if (q < r && q > 1e-4) { const a = x - e.x, b = z - e.z, t = (b * dx - a * dz < 0 ? -.4 : .4) * Math.hypot(a, b) / q; x = o.x + dx / q * r - dz * t; z = o.z + dz / q * r + dx * t } }            // lo rodea aunque se avance de frente
       if (this.site!.water) {                                                              // se puede vadear la orilla; en la lava no se entra
         const hot = this.site!.water.kind === 'lava', wet = (x: number, z: number) => hot ? w.terrain!.river!.at(x, z).sd > -2.2 : w.depth(x, z) > .62
         if (wet(x, z) && !wet(e.x, e.z)) { if (!wet(x, e.z)) z = e.z; else if (!wet(e.x, z)) x = e.x; else { x = e.x; z = e.z } if (this.s.time && performance.now() - this.told > 2e4) { this.told = performance.now(); this.s.hud.notice(this.site!.water.block) } }
       }
-      // Se explora alrededor del punto de llegada o de donde quedó el rover
-      const car = this.site!.clouds ? null : w.rover?.drive.p, r = Math.hypot(x, z), q = car ? Math.hypot(x - car.x, z - car.z) : Infinity
-      if (r > limit && q > limit) { if (q < r) { x = car!.x + (x - car!.x) * limit / q; z = car!.z + (z - car!.z) * limit / q } else { x *= limit / r; z *= limit / r } if (!this.warned && !this.site!.clouds) { this.warned = true; this.s.hud.notice(`Llegaste al borde de la zona explorable: ${RADIUS} m desde el punto de llegada o desde el rover. Con el rover puedes ir más lejos.`) } }
+      // Se explora alrededor del punto de llegada o de donde quedaron los vehículos
+      const h = w.heli?.flight, mid = this.site!.clouds ? [] : [w.rover?.drive.p, h && (h.up ? h.home : h.p)]; let cx = 0, cz = 0, r = Math.hypot(x, z); for (const o of mid) if (o) { const q = Math.hypot(x - o.x, z - o.z); if (q < r) { r = q; cx = o.x; cz = o.z } }
+      if (r > limit) { x = cx + (x - cx) * limit / r; z = cz + (z - cz) * limit / r; if (!this.warned && !this.site!.clouds) { this.warned = true; this.s.hud.notice(`Llegaste al borde de la zona explorable: ${RADIUS} m desde el punto de llegada, el rover o el helicóptero. Con ellos puedes ir más lejos.`) } }
       e.x = x; e.z = z
     }
     const h = w.ground(e.x, e.z), g = this.body!.data.gm / this.body!.data.R ** 2 * 1000
@@ -409,7 +446,7 @@ export class Landing {
     const { sun: lamp, sky } = w.lamps; lamp.color.setRGB(L.sun.x, L.sun.y, L.sun.z); lamp.castShadow = (cover || sin > .015) && h < 3000; w.terrain?.updateShade(cover ? Y : sun)
     // La sombra se ancla a la grilla de su mapa para que no vibre al caminar
     if (cover) sun.set(.34, .9, -.27).normalize()                                   // bajo nubes continuas la luz llega de lo alto, sin dirección clara
-    const c = lamp.shadow.camera, air = this.piloting && w.heli!.close ? { p: w.heli!.flight.p, s: 7 + Math.round(w.heli!.flight.height * 2) * .8 } : this.driving ? { p: w.rover!.drive.p, s: 17 } : null; this.reach ||= c.right
+    const c = lamp.shadow.camera, fly = this.piloting && w.heli!.close ? w.heli!.flight : null, air = fly ? fly.height > 22 && w.terrain ? { p: tv3.set(fly.p.x, w.floor(fly.p.x, fly.p.z), fly.p.z), s: 99 } : { p: fly.p, s: 7 + Math.round(fly.height * 2) * .8 } : this.driving ? { p: w.rover!.drive.p, s: 17 } : null; this.reach ||= c.right
     { const s = air ? Math.min(this.reach, air.s) : this.reach; if (Math.abs(s - c.right) > .01) { c.left = c.bottom = -s; c.right = c.top = s; c.updateProjectionMatrix() } }          // al pilotar, más detalle alrededor del vehículo
     const px = (c.right - c.left) / lamp.shadow.mapSize.x, r = tv.crossVectors(sun, Math.abs(sun.y) > .9 ? X : Y).normalize(), t = tv2.crossVectors(r, sun), f = this.forward(), o = air ? tv3.copy(air.p) : tv3.copy(xz).addScaledVector(f, (c.right) * .55); if (!air) o.y = xz.y
     o.addScaledVector(r, Math.round(o.dot(r) / px) * px - o.dot(r)).addScaledVector(t, Math.round(o.dot(t) / px) * px - o.dot(t)); lamp.target.position.copy(o); lamp.position.copy(o).addScaledVector(sun, 130)
@@ -434,4 +471,15 @@ export class Landing {
 }
 /** Rapidez a pie, m/s. */
 const PACE = { walk: 6.8, run: 15 }, TILT = -.2
+/** Posición de la vista a bordo: hacia adelante y arriba del punto de apoyo, m. */
+const NOSE = [.2, .24]
+/** Qué cambiaría en cada lugar para un helicóptero real. */
+const FACT: Record<string, string> = {
+  vacío: 'Aquí casi no hay aire: un helicóptero real no podría despegar. Este vuelo es una licencia.',
+  gas: `Bajo las nubes no hay un suelo donde posarse. El helicóptero baja hasta ${LIMIT.drop} m bajo la plataforma, y solo en ella puede aterrizar.`,
+  venus: 'El aire de Venus es unas 50 veces más denso que el terrestre: sobraría sustentación, pero el calor inutilizaría el aparato.',
+  earth: 'En la Tierra el aire es mucho más denso que en Marte. El Ingenuity se diseñó para el aire tenue de allá.',
+  mars: 'El Ingenuity voló en Marte, donde el aire tiene menos del 1 % de la densidad terrestre. Llegó a 24 m de altura y 10 m/s; aquí vuela más alto y más rápido.',
+  titan: 'La NASA prepara el Dragonfly, un helicóptero que explorará Titán. Su lanzamiento está previsto para julio de 2028 o después.',
+}
 const tq = new Quaternion(), tm = new Matrix4(), tv = new Vector3(), tv2 = new Vector3(), tv3 = new Vector3(), calm = matchMedia('(prefers-reduced-motion: reduce)')

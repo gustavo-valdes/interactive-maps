@@ -134,7 +134,7 @@ export const SITES: Record<string, Site> = {
   jezero: {
     body: 'mars', lat: 18.43811, lon: 77.41357, name: 'Delta del cráter Jezero', short: 'Delta de Jezero', heading: 306, start: [0, 0], ev: 1.45, adapt: .42, morning: 32,
     text: 'Hace más de 3.500 millones de años un río desembocaba aquí en un lago y dejó un delta. El cerro que tienes delante, Kodiak, es un resto aislado de ese delta.',
-    look: 'Busca las capas inclinadas de Kodiak: el robot Perseverance las fotografió, y son la huella de sedimentos que el río depositó en el lago. A unos pasos está el helicóptero Ingenuity: puedes pilotarlo.',
+    look: 'Busca las capas inclinadas de Kodiak: el robot Perseverance las fotografió, y son la huella de sedimentos que el río depositó en el lago. El helicóptero que tienes a unos pasos es el modelo del Ingenuity, que voló en este cráter.',
     real: 'Real: relieve de 1 m y fotografía de 25 cm por píxel de la sonda MRO. Generado: rocas sueltas, color, estratos finos y textura. El Ingenuity es el modelo de la NASA; hizo su primer vuelo unos 2 km al este de aquí.',
     heli: [-4.7, -2],
     temp: '−80 a −20 °C', press: '0,007 atm',

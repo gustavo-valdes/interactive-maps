@@ -28,7 +28,7 @@ Cada cambio en `main` se prueba, se compila y se despliega en <https://gustavo-v
 | Tomar y lanzar una piedra | clic en una piedra o tecla E; arrastrarla hacia arriba y soltar, o mantener E | tocar una piedra o «Tomar piedra»; deslizarla hacia arriba, o mantener «Lanzar» | gatillo; mover el brazo y soltar |
 | Martillo y pluma | botón o tecla T | botón | panel |
 | Conducir el rover (los 15 lugares) | clic en él o tecla V; W acelera, S frena y retrocede, A y D giran, Mayús acelera, Espacio frena, C cambia la vista | tocarlo o «Conducir rover»; palanca | panel o gatillo sobre él; palanca izquierda |
-| Pilotar el Ingenuity (Jezero) | clic en él o tecla I; Espacio o R sube, F baja, W A S D avanza, Mayús acelera, C cambia la vista | tocarlo o «Pilotar Ingenuity»; «Subir», «Bajar» y palanca | panel o gatillo sobre él; palanca derecha sube y baja, izquierda avanza |
+| Volar el helicóptero (los 15 lugares) | clic en él o tecla I; Espacio o R sube, F baja, W A S D avanza, Mayús acelera, C cambia la vista | tocarlo o «Volar helicóptero»; «Subir», «Bajar» y palanca | panel o gatillo sobre él; palanca derecha sube y baja, izquierda avanza |
 | Sonido | botón del altavoz o tecla M | menú «Capas» | panel, en tierra |
 | Panel | H lo oculta | | botones X, Y o B |
 
@@ -43,7 +43,7 @@ Cada cambio en `main` se prueba, se compila y se despliega en <https://gustavo-v
 
 ## Lugares de aterrizaje
 
-Se camina a 6,8 m/s y se corre a 15 m/s, dentro de un círculo de 150 m de radio en torno al punto de aterrizaje o al rover. Con el rover se llega hasta 700 m del punto de aterrizaje. En los cuatro planetas sin suelo, ambos se mueven sobre una plataforma imaginaria de 30 m de radio.
+Se camina a 6,8 m/s y se corre a 15 m/s, dentro de un círculo de 150 m de radio en torno al punto de aterrizaje, al rover o al helicóptero. Con el rover se llega hasta 700 m del punto de aterrizaje. En los cuatro planetas sin suelo, se camina y se conduce sobre una plataforma imaginaria de 30 m de radio.
 
 | Astro | Lugar | Datos reales | Generado o interpretado |
 | --- | --- | --- | --- |
@@ -71,7 +71,8 @@ Se camina a 6,8 m/s y se corre a 15 m/s, dentro de un círculo de 150 m de radio
 - Las piedras vuelan con la gravedad y el aire de cada lugar, rebotan en el suelo y se hunden en el agua, el metano o la lava. Al caer se compara la distancia con la que alcanzarían en la Tierra (o en la Luna, si se lanzan desde la Tierra) con la misma velocidad inicial sobre terreno plano.
 - El experimento del martillo y la pluma reproduce el del Apolo 15 en los once lugares con suelo. `toss.test.ts` contrasta la caída y los lanzamientos sin aire con la solución exacta.
 - Con el giroscopio activo, el teléfono funciona en tierra como podómetro: cada paso avanza 1,4 m, el doble de un paso común, hacia donde se mira. El navegador no entrega la posición del equipo, así que caminar hacia atrás o de lado también cuenta como avanzar. Empieza a moverse al segundo paso, para no confundir un golpe con una caminata.
-- El Ingenuity vuela en Jezero con los máximos que alcanzó el real: 24 m de altura y 10 m/s. Acelera y frena inclinándose, hasta 20°, con la gravedad de Marte: a toda velocidad tarda unos 8 s en detenerse. Se puede alejar hasta 700 m. En realidad virtual se pilota de pie, desde el suelo, para evitar el mareo.
+- El helicóptero es el modelo del Ingenuity, el que voló en Marte. Aquí vuela en los 15 lugares hasta 120 m de altura, a 90 km/h y a 1.500 m del punto de aterrizaje; el real llegó a 24 m y 10 m/s (36 km/h). Hay tres vistas: de cerca, desde a bordo y desde el suelo. Al posarse se puede seguir a pie desde allí; si se deja el mando en el aire, vuelve solo a su punto de despegue. No se posa sobre líquidos. En realidad virtual se pilota de pie, desde el suelo, para evitar el mareo.
+- En los planetas sin suelo, el helicóptero puede salir de la plataforma y bajar hasta 450 m por debajo de ella. Las nubes se recalculan a medida que avanza; entre un cálculo y otro se corrige la perspectiva suponiéndolas a una altura media.
 - El rover reproduce la forma y las medidas del Perseverance: seis ruedas de 52,5 cm, con dirección en las cuatro de los extremos, que le permiten girar en el lugar. La velocidad es una licencia: avanza a 36 km/h, o a 72 km/h con Mayús, y el real alcanza 152 m por hora en suelo plano y duro. Al bajar, la aplicación informa cuánto habría tardado el real en el mismo recorrido.
 - El rover se detiene ante pendientes de más de 35°, líquidos de más de 45 cm de profundidad, la lava y las rocas grandes; pasa por encima de las piedras de hasta 40 cm. El lugar donde espera se elige de forma automática, cerca del punto de aterrizaje.
 - Los truenos de Júpiter y Saturno llegan después del relámpago, con un retardo proporcional a la distancia y un máximo de 15 s.
@@ -97,7 +98,7 @@ Máximo observado en cuatro fechas (1900, 2000, 2026 y 2050), según `npm test`:
 - La exposición compensa casi toda la pérdida de luz solar con la distancia, como lo haría una cámara.
 - Los coeficientes atmosféricos distintos de los terrestres son valores plausibles, no mediciones.
 - El tamaño y la densidad de las piedras, su rebote y el roce de la pluma son valores estimados. Los lanzamientos no consideran el viento.
-- La rapidez de ascenso y descenso del helicóptero y el tiempo que tardan sus rotores en acelerar son estimados, igual que el polvo que levantan. El vuelo no considera viento, batería ni daños.
+- El vuelo del helicóptero responde igual en todos los mundos: es una licencia. Donde no hay aire, un aparato real no podría despegar. No considera viento, batería ni daños, y el polvo que levanta es estimado. Evita el relieve por su cuenta, pero no las rocas ni los árboles.
 - En los mundos con menos gravedad que la Luna, el rover usa la gravedad lunar (1,6 m/s²); con la real casi no tendría agarre. Su aceleración, su agarre, el sonido de sus motores y el polvo que levanta son estimados. El modelo no se vuelca ni sufre daños, y su presencia fuera de Marte es imaginaria.
 - Los perfiles de viento de los planetas gaseosos son aproximados y las manchas solares son generadas.
 - Las nubes terrestres provienen de una imagen fija; no representan el clima de la fecha.
