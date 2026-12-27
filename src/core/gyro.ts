@@ -6,12 +6,13 @@ export function deviceQuaternion(alpha: number, beta: number, gamma: number, scr
   return out.copy(BACK).multiply(q.setFromAxisAngle(Z, r(alpha))).multiply(q.setFromAxisAngle(X, r(beta))).multiply(q.setFromAxisAngle(Y, r(gamma))).multiply(q.setFromAxisAngle(Z, -r(screenAngle)))
 }
 const X = new Vector3(1, 0, 0), Y = new Vector3(0, 1, 0), Z = new Vector3(0, 0, 1), q = new Quaternion()
+const LOW = -Math.PI / 6
 const BACK = new Quaternion().setFromAxisAngle(X, -Math.PI / 2)      // de z hacia arriba (sensor) a y hacia arriba (escena)
 
 /** Rumbo (radianes, alrededor de la vertical) hacia el que apunta el equipo. */
 export function heading(d: Quaternion) {
   const f = new Vector3(0, 0, -1).applyQuaternion(d)
-  if (Math.abs(f.y) > .9) f.set(0, 1, 0).applyQuaternion(d).multiplyScalar(-Math.sign(f.y) || 1)   // casi vertical: cuenta el borde superior
+  const up = f.y > 0; if (Math.abs(f.y) > .9) f.set(0, 1, 0).applyQuaternion(d).multiplyScalar(up ? -1 : 1)   // casi vertical: cuenta el borde superior
   return Math.atan2(-f.x, -f.z)
 }
 
@@ -70,6 +71,17 @@ export class Gyro {
   settle(ship: Quaternion) {
     if (!this.active) return
     ship.multiply(this.head).normalize(); this.ref.multiply(this.head).normalize(); this.head.identity()
+  }
+  /**
+   * Prepara la llegada a otro astro: «al frente» pasa a ser el rumbo actual, a la altura en que se sostiene el teléfono,
+   * pero nunca sobre el horizonte ni más de 30° por debajo. La vista no salta: la nave absorbe la diferencia.
+   * En tierra no hace nada, porque la vista ya sigue la vertical real.
+   */
+  front(ship: Quaternion) {
+    if (!this.active || this.level) return
+    const d = this.ref.clone().multiply(this.head), view = ship.clone().multiply(this.head), pitch = Math.asin(MathUtils.clamp(new Vector3(0, 0, -1).applyQuaternion(d).y, -1, 1))
+    this.ref.setFromAxisAngle(Y, heading(d)).multiply(q.setFromAxisAngle(X, MathUtils.clamp(pitch, LOW, 0)))
+    this.head.copy(this.ref).invert().multiply(d).normalize(); ship.copy(view).multiply(q.copy(this.head).invert()).normalize()
   }
   setLevel(on: boolean, ship: Quaternion) { if (on === this.level) return; this.settle(ship); this.level = on; if (this.active) this.zero() }
   private zero() { if (this.level) { this.ref.setFromAxisAngle(Y, heading(this.dev)); this.ease = 0 } else this.ref.copy(this.dev) }

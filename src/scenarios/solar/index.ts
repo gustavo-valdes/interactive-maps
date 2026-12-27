@@ -69,9 +69,9 @@ export class SolarScenario implements Scenario {
   select(b: BodyView | null) { this.selected = b; this.hud?.showBody(b); this.panel?.draw() }
   travel(b: BodyView) {
     if (this.landing.phase !== 'no') return this.landing.leave(() => this.travel(b))
-    this.ctx.input.gyro.settle(this.flight.quat); this.select(b); b.stream(true); this.flight.travel(b); this.hud?.sync()
+    this.ctx.input.gyro.front(this.flight.quat); this.select(b); b.stream(true); this.flight.travel(b); this.hud?.sync()
   }
-  land(b: BodyView, id?: string) { this.tour = null; this.ctx.input.gyro.settle(this.flight.quat); this.select(b); b.stream(true); this.landing.land(b, id); this.hud.sync() }
+  land(b: BodyView, id?: string) { this.tour = null; this.ctx.input.gyro.front(this.flight.quat); this.select(b); b.stream(true); this.landing.land(b, id); this.hud.sync() }
   orbit() {
     if (this.landing.phase !== 'no') return this.landing.leave(() => this.orbit())
     this.ctx.input.gyro.settle(this.flight.quat); if (this.flight.mode === 'órbita') this.flight.cancel(); else this.flight.orbit(); this.hud.sync()
@@ -89,7 +89,7 @@ export class SolarScenario implements Scenario {
   endTour() { this.tour = null; this.hud.sync() }
   /** Lleva la fecha al próximo eclipse y ubica la nave donde se aprecia la sombra. */
   eclipse(kind: 'solar' | 'lunar') {
-    this.tour = null; this.landing.reset(); this.ctx.input.gyro.settle(this.flight.quat)
+    this.tour = null; this.landing.reset(); this.ctx.input.gyro.front(this.flight.quat)
     const from = new Date(this.time + 864e5), e = kind === 'solar' ? SearchGlobalSolarEclipse(from) : SearchLunarEclipse(from)
     let k = e.kind as string, peak = e.peak
     for (let i = 0; i < 12 && (k === 'penumbral' || k === 'partial'); i++) { const n = kind === 'solar' ? NextGlobalSolarEclipse(peak) : NextLunarEclipse(peak); k = n.kind as string; peak = n.peak }
